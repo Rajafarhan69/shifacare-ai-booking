@@ -69,7 +69,8 @@ Tests: `tests/ai/*.test.ts`. Tests NEVER call a real AI (inject a fake).
 // dates.ts: pure, deterministic. The AI may return a phrase; code turns it into a date.
 export function resolveDate(phrase: string, today: string): string | null;
   // "today/aaj" -> today, "tomorrow/kal" -> +1, "day after tomorrow/parson" -> +2,
-  // "friday/jumma" -> next Friday on/after tomorrow, "next monday/agle peer" -> Monday of next week,
+  // a bare weekday ("tuesday", "friday/jumma") -> the next one ON OR AFTER today (so "Tuesday" on Tue 15 Dec = 2026-12-15),
+  // "next monday/agle peer" -> Monday of next week, "next tuesday" -> 2026-12-22,
   // "18 dec", "18/12", "2026-12-18". With today=2026-12-15: friday=12-18, saturday=12-19, next monday=12-21, next tuesday=12-22.
 export function resolveTime(phrase: string): string | null; // "4" / "4pm" / "4 baje" -> "16:00" when clinic context says afternoon? -> see note
   // Note: bare hours 1-7 mean PM (clinic hours), 8-12 mean AM/noon. "11:30" -> "11:30".
