@@ -166,10 +166,48 @@ function doctorMentioned(message: string): DoctorId | undefined {
 }
 
 /** "Change my doctor", "switch to Dr. Amna", "Dr. Amna instead", "doctor badal do". */
-function wantsDoctorSwitch(message: string) {
+/** "Book ANOTHER appointment with Dr. Amna", "I ALSO need a dentist": an extra booking, never a move. */
+function wantsExtraBooking(message: string) {
+  return /\b(another|also|new|second|extra|one more|bhi|naya|nayi|ek aur|doosr[ai]|dusr[ai])\b/i.test(message);
+}
+
+function wantsDoctorSwitch(message: string, intentKind: string) {
   const m = message.toLowerCase();
-  return /\b(change|switch|swap|transfer|instead|different|another|other|badal\w*|tabdeel)\b/.test(m)
-    && /\b(doctor|dr\.?|amna|kashif|nadia|dentist|paediatric\w*|pediatric\w*|physician|specialist)\b/.test(m);
+  if (wantsExtraBooking(m)) return false;
+  const namesDoctor = /\b(doctor|dr\.?|amna|kashif|nadia|dentist|paediatric\w*|pediatric\w*|physician|specialist)\b/.test(m);
+  // The AI's reschedule shape has no doctor field, so it may label "change my doctor to Dr. Amna" as
+  // "book". For a book intent we therefore need an explicit switch word, not just "different/other".
+  const strong = /\b(change|switch|swap|transfer|instead|badal\w*|tabdeel)\b/.test(m);
+  const weak = /\b(different|other)\b/.test(m);
+  return namesDoctor && (strong || (weak && intentKind !== "book"));
+}
+
+/**
+ * Questions about WHEN a doctor works or who is in ("when is the dentist free", "Dr Amna ke timings",
+ * "who is free on Thursday"). The offline parser often reads these as a booking with no time.
+ */
+function asksAvailability(message: string) {
+  const m = message.toLowerCase();
+  return !/\b(book|reserve)\b/.test(m)
+    && /\b(un)?availab\w*|\bfree\b|\btimings?\b|\bhours\b|\bwhen\b|\bwhat time\b|\bwhich days?\b|\bdays? off\b|\bkab\b|\bkhaa?li\b|\bwork(s|ing)?\b|\bopen\b|\bwho\b|\bkaun\b/.test(m);
+}
+
+const SHORT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** ["Mon","Wed","Fri"] -> "Mon, Wed and Fri" (or "aur" in Roman Urdu). */
+function joinDays(days: string[], and: string) {
+  return days.length > 1 ? `${days.slice(0, -1).join(", ")} ${and} ${days.at(-1)}` : days[0] ?? "";
+}
+
+/** "Dr. Amna Farooq works Tue and Thu, 11:00–14:00. Dr. Amna isn't in on Mon, Wed, Fri or weekends." */
+function weeklyHours(doctorId: DoctorId, lang: Lang) {
+  const doc = getDoctor(doctorId);
+  const on = doc.days.map((d) => SHORT_DAYS[d]);
+  const off = [1, 2, 3, 4, 5].filter((d) => !doc.days.includes(d)).map((d) => SHORT_DAYS[d]);
+  // We use the doctor's name, not he/she: the data does not say which pronoun a doctor uses.
+  return t(lang,
+    `${doc.name} works ${joinDays(on, "and")}, ${doc.start}–${doc.end}. ${doc.shortName} isn't in on ${off.length ? `${off.join(", ")} or weekends` : "weekends"}.`,
+    `${doc.name} ki timings: ${joinDays(on, "aur")}, ${doc.start}–${doc.end}. ${off.length ? `${joinDays([...off, "weekend"], "aur")}` : "Weekend"} ko chhutti hai.`);
 }
 
 /** "same date", "same day", "keep the day the same", "usi din", "same time", "wahi waqt". */
@@ -247,7 +285,7 @@ export async function handleMessage(user: User, message: string, emit: Emit): Pr
   // Safety net (challenge rule: dates are worked out by code, not by the AI's text).
   // If our deterministic parser finds the same kind of request with a date/time in the
   // patient's own words, its date and time win over whatever the AI model guessed.
-  const intent = result.intent;
+  let intent = result.intent;
   if (source !== "offline") {
     const det = parseOffline(input) as typeof intent;
     if (det.kind === intent.kind && "date" in det && "date" in intent) {
@@ -259,14 +297,25 @@ export async function handleMessage(user: User, message: string, emit: Emit): Pr
     }
   }
 
+  // A question about when a doctor works (or who works on a day) is availability, not a booking.
+  if (intent.kind === "book" && !intent.time && asksAvailability(message))
+    intent = { kind: "availability", doctorId: intent.doctorId ?? doctorMentioned(message), date: intent.date };
+
+  // "I need a second appointment with Dr. Amna on Thursday at 12": if the AI calls that a reschedule,
+  // it is still a new booking with the doctor named (the existing appointment stays as it is).
+  if (intent.kind === "reschedule" && wantsExtraBooking(message) && doctorMentioned(message)) {
+    const r = intent;
+    intent = { kind: "book", doctorId: doctorMentioned(message), date: r.date, time: r.time === "same" ? undefined : r.time };
+  }
+
   // Conversation follow-ups the AI often misses. Code handles them so the flow stays smooth:
   //   "change my doctor to Dr. Amna"  -> move the existing appointment to that doctor (not a 2nd booking)
   //   "same date" / "same time"       -> the date/time of the appointment being moved
-  if (intent.kind !== "emergency" && intent.kind !== "privacy_refusal" && appts.length) {
+  if (intent.kind !== "emergency" && intent.kind !== "privacy_refusal" && intent.kind !== "availability" && appts.length) {
     const target = doctorMentioned(message);
     const { sameDate, sameTime } = sameRefs(message);
     const i = intent as { date?: string; time?: string; appointmentId?: number };
-    const switchAsked = target && (wantsDoctorSwitch(message) || (intent.kind === "reschedule" && pickAppointment(appts, i.appointmentId)?.doctorId !== target));
+    const switchAsked = target && (wantsDoctorSwitch(message, intent.kind) || (intent.kind === "reschedule" && pickAppointment(appts, i.appointmentId)?.doctorId !== target));
     if (switchAsked) {
       const others = appts.filter((a) => a.doctorId !== target);
       const appt = pickAppointment(appts, i.appointmentId) ?? (others.length === 1 ? others[0] : undefined);
@@ -315,6 +364,39 @@ export async function handleMessage(user: User, message: string, emit: Emit): Pr
 
     case "availability": {
       const doctorId = intent.doctorId;
+      if (doctorId && !intent.date) {
+        // Doctor but no day: weekly hours, days off, and the next real free slots as buttons.
+        const doc = getDoctor(doctorId);
+        emit(`Finding ${doc.shortName}'s next free slots…`);
+        const offers = await nearestFreeSlots(doctorId, { date: CLINIC_TODAY, time: doc.start }, 4);
+        const tail = offers.length
+          ? t(lang, "\nNext free slots are below. Tap one to book it.", "\nAgle khaali slots neeche hain. Book karne ke liye ek chunein.")
+          : t(lang, "\nI couldn't find a free slot soon. Try asking for a specific day.", "\nJald koi khaali slot nahi mila. Koi khaas din batayein.");
+        return finish(user, { reply: weeklyHours(doctorId, lang) + tail, offers: offersFrom(offers), source },
+          offers.length ? { action: "book", doctorId, offers } : null);
+      }
+      if (!doctorId && intent.date) {
+        // Day but no doctor: who works that day, with hours and how many slots are still free.
+        const date = intent.date;
+        const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+        if (date < CLINIC_TODAY)
+          return finish(user, { reply: t(lang, `${dayLabel(date)} has already passed. Which upcoming day would you like?`, `${dayLabel(date)} guzar chuka hai. Aage ka koi din batayein.`), source }, undefined);
+        if (day === 0 || day === 6)
+          return finish(user, { reply: t(lang, `The clinic is closed on ${DAY_NAMES[day]}s. We are open Monday to Friday.`, `${DAY_NAMES[day]} ko clinic band hota hai. Clinic Monday se Friday khulta hai.`), source }, undefined);
+        emit(`Checking who is in on ${dayLabel(date)}…`);
+        const lines: string[] = [];
+        for (const doc of DOCTORS.filter((d) => d.days.includes(day))) {
+          const free = (await getAvailableSlots(doc.id, date)).length;
+          lines.push(`• ${doc.name} (${doc.speciality}), ${doc.start}–${doc.end}: ${free
+            ? t(lang, `${free} slot${free === 1 ? "" : "s"} free`, `${free} slot khaali`)
+            : t(lang, "fully booked", "fully booked")}`);
+        }
+        return finish(user, {
+          reply: t(lang, `Doctors in on ${dayLabel(date)}:\n`, `${dayLabel(date)} ko yeh doctors hain:\n`) + lines.join("\n")
+            + t(lang, "\nTell me which doctor you'd like.", "\nBatayein kaun se doctor chahiye."),
+          source,
+        }, undefined);
+      }
       if (!doctorId || !intent.date)
         return finish(user, { reply: t(lang, "Which doctor and which day? For example: \"Is the dentist free on Friday?\"", "Kaun se doctor aur kis din? Misal: \"Friday ko dentist free hain?\""), source }, undefined);
       const doc = getDoctor(doctorId);
