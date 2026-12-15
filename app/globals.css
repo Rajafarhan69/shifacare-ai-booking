@@ -160,6 +160,19 @@ table.tbl{width:100%;border-collapse:separate;border-spacing:0 6px;min-width:620
 .tbl td:last-child{border-right:1px solid var(--line);border-radius:0 14px 14px 0}
 .tbl tr.cancelled td{color:var(--ink3);background:#F7FAF9}
 .tbl tr.cancelled td .strike{text-decoration:line-through}
+/* Phones: each appointment row becomes a small card so no column is cut off. */
+@media (max-width:640px){
+  table.tbl,.tbl tbody{display:block;min-width:0}
+  .tbl thead{display:none}
+  .tbl tr{display:grid;grid-template-columns:1fr auto;grid-template-areas:"p s" "d d" "w t";gap:4px 12px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-bottom:8px}
+  .tbl tr.cancelled{background:#F7FAF9}
+  .tbl td,.tbl td:first-child,.tbl td:last-child{display:block;background:none;border:0;border-radius:0;padding:0}
+  .tbl td:nth-child(1){grid-area:p;font-weight:800;color:var(--deep)}
+  .tbl td:nth-child(2){grid-area:d;color:var(--ink2);font-size:14px}
+  .tbl td:nth-child(3){grid-area:w}
+  .tbl td:nth-child(4){grid-area:t;text-align:right}
+  .tbl td:nth-child(5){grid-area:s;justify-self:end}
+}
 .log{padding:20px;max-height:640px;overflow:auto}
 .log h2{font-size:22px;margin-bottom:6px}
 .log-item{display:grid;grid-template-columns:12px 1fr;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);animation:rise .35s var(--ease) both}
