@@ -16,9 +16,11 @@ describe("resolveDate", () => {
     expect(resolveDate(phrase, today)).toBe(`2026-12-${day}`);
   });
 
-  it("handles calendar rollover and weekdays on or after tomorrow", () => {
+  it("handles calendar rollover and weekdays on or after today", () => {
     expect(resolveDate("parso", "2026-12-31")).toBe("2027-01-02");
-    expect(resolveDate("Tuesday", today)).toBe("2026-12-22");
+    expect(resolveDate("Tuesday", today)).toBe(today);
+    expect(resolveDate("mangal", today)).toBe(today);
+    expect(resolveDate("Friday", "2026-12-19")).toBe("2026-12-25");
     expect(resolveDate("next Friday", today)).toBe("2026-12-25");
     expect(resolveDate("29/2/2028", today)).toBe("2028-02-29");
     expect(resolveDate("2026-02-29", today)).toBeNull();

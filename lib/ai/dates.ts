@@ -44,7 +44,7 @@ export function resolveDate(phrase: string, today: string): string | null {
     if (weekday < 0) return null;
     offset = /^(next|agl[aeiy]) /.test(text)
       ? 7 - (date.getUTCDay() + 6) % 7 + (weekday + 6) % 7
-      : (weekday - date.getUTCDay() + 7) % 7 || 7;
+      : (weekday - date.getUTCDay() + 7) % 7;
   }
   date.setUTCDate(date.getUTCDate() + offset);
   return date.toISOString().slice(0, 10);
@@ -93,7 +93,7 @@ export function findTime(text: string): string | null {
   const wholeTime = /^no$/i.test(standalone) ? null : resolveTime(standalone);
   if (wholeTime) return wholeTime;
   const withoutDates = text.replace(new RegExp(String.raw`\b(?:${calendarDate})\b`, "gi"), " ");
-  const candidates = new RegExp(String.raw`\b(?:\d{1,2}(?::\d{2}(?:\s*${meridiem})?|\s*(?:${meridiem}|baj[ey]))|(?:${urduFraction})\s+(?:${urduHour})|(?:${urduHour})\s+baj[ey]|at\s+\d{1,2}(?![:\w]))\b`, "gi");
+  const candidates = new RegExp(String.raw`\b(?:\d{1,2}(?::\d{2}(?:\s*${meridiem})?|\s*(?:${meridiem}|baj[ey]))|(?:${urduFraction})\s+(?:${urduHour})|(?:${urduHour})\s+baj[ey]|at\s+\d{1,2}(?:\s*${meridiem})?(?![:\w]))\b`, "gi");
   const phrases = withoutDates.match(candidates);
   return phrases?.length ? resolveTime(phrases[phrases.length - 1].replace(/^at\s+/i, "")) : null;
 }

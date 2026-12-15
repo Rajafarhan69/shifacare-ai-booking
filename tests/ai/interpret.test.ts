@@ -59,7 +59,8 @@ describe("offline understanding", () => {
     ["parson busy hoon, Friday kar do", { kind: "reschedule", appointmentId: 1, date: "2026-12-18" }],
     ["Book me with the dentist on Wednesday at 4", { kind: "book", doctorId: "kashif", date: "2026-12-16", time: "16:00" }],
     ["Dr. Nadia on Saturday at 11", { kind: "book", doctorId: "nadia", date: "2026-12-19", time: "11:00" }],
-    ["Dentist on Tuesday at 4", { kind: "book", doctorId: "kashif", date: "2026-12-22", time: "16:00" }],
+    ["Dentist on Tuesday at 4", { kind: "book", doctorId: "kashif", date: "2026-12-15", time: "16:00" }],
+    ["Dentist on next Tuesday at 4", { kind: "book", doctorId: "kashif", date: "2026-12-22", time: "16:00" }],
     ["dentist Friday 4 baje book kar do", { kind: "book", doctorId: "kashif", date: "2026-12-18", time: "16:00" }],
     ["Book Nadia on 18 dec at 11:30", { kind: "book", doctorId: "nadia", date: "2026-12-18", time: "11:30" }],
     ["yes", { kind: "confirm" }], ["haan", { kind: "confirm" }],
@@ -90,6 +91,35 @@ describe("offline understanding", () => {
 });
 
 describe("interpret with a fake model", () => {
+  it.each([
+    ["kal 11 baje Dr. Nadia", { kind: "book", doctorId: "nadia", date: "2026-12-16", time: "11:00" }],
+    ["Friday ko dentist", { kind: "book", doctorId: "kashif", date: "2026-12-18" }],
+    ["haan theek hai", { kind: "confirm" }],
+    ["nahi rehne do", { kind: "decline" }],
+    ["cancel kar do", { kind: "cancel", appointmentId: 1 }],
+  ])("understands Roman Urdu offline for %s", async (message, intent) => {
+    const llm: LlmClient = { json: async () => null };
+    expect(await interpret(input(message), { llm })).toEqual({ intent, lang: "roman_ur", source: "offline" });
+  });
+
+  it.each([
+    ["Dr. Nadia on Saturday at 11", "2026-12-19", "11:00"],
+    ["Tuesday at 4", "2026-12-15", "16:00"],
+    ["Tuesday at 4 am", "2026-12-15", "04:00"],
+    ["kal 11 baje Dr. Nadia", "2026-12-16", "11:00"],
+  ])("corrects wrong model dates and times for %s", async (message, date, time) => {
+    const llm: LlmClient = { json: async () => ({ kind: "book", doctorId: "nadia", date: "2026-12-17", time: "10:30" }) };
+    expect(await interpret(input(message), { llm })).toMatchObject({
+      source: "gemini", intent: { kind: "book", doctorId: "nadia", date, time },
+    });
+  });
+
+  it("uses the requested replacement even when the old slot appears last", async () => {
+    const llm: LlmClient = { json: async () => ({ kind: "reschedule", date: bilal.date, time: "same" }) };
+    const result = await interpret(input("Friday at 12 instead of Thursday at 11"), { llm });
+    expect(result.intent).toEqual({ kind: "reschedule", appointmentId: 1, date: "2026-12-18", time: "12:00" });
+  });
+
   it("falls back after a model error", async () => {
     const llm: LlmClient = { json: vi.fn().mockRejectedValue(new Error("unavailable")) };
     expect(await interpret(input("parson busy hoon, Friday kar do"), { llm })).toEqual({

@@ -8,6 +8,7 @@ const booking = /\b(?:book|schedule|reserve|appointment|visit|milna|dikhana)\b/i
 const available = /\b(?:availab\w*|openings?|free slots?|slots?|when can i|kab|khali|khaali)\b/i;
 
 export function detectLanguage(text: string): InterpretResult["lang"] {
+  if (/\bko\b/i.test(text)) return "roman_ur";
   return /\b(?:aaj|kal|parso[n]?|budh|jumera?t|jumma|juma|hafta|itwar|agle|agli|pir|mangal|baj[ey]|saarh\w*|haan|han|nahi|nahin|nai|theek|rehne|hoon|hai[n]?|mera|meri|mere|mujhe|chahiye|saans|seene|dard|dikhao|sab|kar do|kar den|salam|salaam|shukriya)\b/i.test(text)
     ? "roman_ur"
     : "en";
@@ -43,6 +44,8 @@ function appointmentIn(input: InterpretInput, reference: string, includeSlot = t
 
 export function directReply(message: string): Intent | undefined {
   const text = message.trim().replace(/[.!?]+$/, "").trim();
+  if (/^haa?n[, ]+theek hai$/i.test(text)) return { kind: "confirm" };
+  if (/^nahin?[, ]+rehne do$/i.test(text)) return { kind: "decline" };
   if (/^(?:yes|yeah|yep|haan|han|ok(?:ay)?|theek hai|confirm)(?:[, ]+(?:please|thanks|kar (?:do|den)))?$/i.test(text)) return { kind: "confirm" };
   if (/^(?:no|nope|nahi|nahin|nai|leave it|rehne do)(?:[, ]+(?:please|thanks))?$/i.test(text)) return { kind: "decline" };
 }
@@ -67,6 +70,18 @@ export function offeredSlotReply(input: InterpretInput): Intent | undefined {
   return slotReply(input, findDate(text, input.today) ?? undefined, findTime(text) ?? undefined);
 }
 
+// Keep the old appointment's date and time out of the requested replacement.
+export function rescheduleParts(text: string) {
+  const insteadOf = /\binstead of\b/i.exec(text);
+  const separator = insteadOf ?? /\bto\b/i.exec(text) ?? /,\s*(?=.+\bkar (?:do|den)\b)/i.exec(text);
+  if (!separator) return { reference: text, destination: text, split: false };
+  const before = text.slice(0, separator.index);
+  const after = text.slice(separator.index + separator[0].length);
+  return insteadOf
+    ? { reference: after, destination: before, split: true }
+    : { reference: before, destination: after, split: true };
+}
+
 export function parseOffline(input: InterpretInput): Intent {
   const text = input.message.trim();
   const date = findDate(text, input.today) ?? undefined;
@@ -87,13 +102,8 @@ export function parseOffline(input: InterpretInput): Intent {
   const replacement = reschedule.test(text) || sameTime.test(text) || changeInUrdu
     || /^to\s+/i.test(text) || (reschedule.test(prior) && Boolean(date || time));
   if (replacement) {
-    const insteadOf = /\binstead of\b/i.exec(text);
-    const separator = /,|\bto\b/i.exec(text);
-    const before = separator ? text.slice(0, separator.index) : text;
-    const after = separator ? text.slice(separator.index + separator[0].length) : text;
-    const reference = insteadOf ? text.slice(insteadOf.index + insteadOf[0].length) : before;
-    const destination = insteadOf ? text.slice(0, insteadOf.index) : after;
-    const appointment = appointmentIn(input, reference, Boolean(separator || insteadOf));
+    const { reference, destination, split } = rescheduleParts(text);
+    const appointment = appointmentIn(input, reference, split);
     return {
       kind: "reschedule",
       appointmentId: appointment?.id,
