@@ -3,14 +3,14 @@
 //   Clinic (lib/clinic) -> checks real availability, holds the pending change, saves after Confirm
 // Nothing here ever saves a booking directly: book/reschedule/cancel only create a *pending* change
 // that the patient must confirm (see confirmPending in app/api/confirm).
-import { interpret } from "@/lib/ai";
+import { interpret, parseOffline } from "@/lib/ai";
 import {
   DOCTORS, getDoctor, checkSlot, getAvailableSlots, nearestFreeSlots, nextWorkingDays,
   getMyAppointments, getChatHistory, saveChatMessage, createPending, getOpenPending,
   confirmPending, declinePending, formatSlot, formatSlotShort,
 } from "@/lib/clinic";
 import { CLINIC_TODAY } from "@/lib/config";
-import { readCtx, writeCtx, type ChatCtx } from "@/lib/auth/session";
+import { readCtx, writeCtx, type ChatCtx } from "./ctx";
 import { cardFor, type ConfirmCard } from "./cards";
 import type { Appointment, DoctorId, Slot, User, SlotCheck } from "@/lib/types";
 
@@ -128,22 +128,46 @@ function pickAppointment(appts: Appointment[], id?: number) {
   return appts.length === 1 ? appts[0] : undefined;
 }
 
+/**
+ * Only short replies like "11:30 is fine" or "the first one" are follow-ups to slots we offered.
+ * A full new request ("Book Dr. Nadia on Saturday at 11") must not be read as picking an old offer.
+ */
+function looksLikeFollowUp(message: string) {
+  const m = message.toLowerCase();
+  const fresh = /\b(book|appointment|move|reschedule|shift|cancel|doctor|dr\.?|nadia|kashif|amna|dentist|physician|paediatric|pediatric|child|bach|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|kal|parson|parso|next|agle)\b/;
+  return m.split(/\s+/).length <= 7 && !fresh.test(m);
+}
+
 export async function handleMessage(user: User, message: string, emit: Emit): Promise<ChatOutcome> {
   await saveChatMessage(user.id, { role: "user", content: message });
   const [appts, history, ctx] = await Promise.all([getMyAppointments(user.id), getChatHistory(user.id, 12), readCtx(user.id)]);
 
   emit("Reading your message…");
+  const input = { message, history, today: CLINIC_TODAY, myAppointments: appts, doctors: DOCTORS, lastOffer: ctx && looksLikeFollowUp(message) ? ctx.offers : undefined };
   let lang: Lang = "en";
   let result;
   try {
-    result = await interpret({ message, history, today: CLINIC_TODAY, myAppointments: appts, doctors: DOCTORS, lastOffer: ctx?.offers });
+    result = await interpret(input);
     lang = result.lang;
   } catch (e) {
     console.error("interpret failed", e);
     return finish(user, { reply: "Sorry, I couldn't understand that just now. Please try again in simpler words, e.g. \"Book Dr. Nadia on Friday at 11\".", tone: "warn" }, undefined);
   }
-  const intent = result.intent;
   const source = result.source;
+  // Safety net (challenge rule: dates are worked out by code, not by the AI's text).
+  // If our deterministic parser finds the same kind of request with a date/time in the
+  // patient's own words, its date and time win over whatever the AI model guessed.
+  const intent = result.intent;
+  if (source !== "offline") {
+    const det = parseOffline(input) as typeof intent;
+    if (det.kind === intent.kind && "date" in det && "date" in intent) {
+      const i = intent as { date?: string; time?: string; doctorId?: DoctorId };
+      const d = det as { date?: string; time?: string; doctorId?: DoctorId };
+      if (d.date) i.date = d.date;
+      if (d.time) i.time = d.time;
+      if (d.doctorId && "doctorId" in intent) i.doctorId = d.doctorId;
+    }
+  }
 
   switch (intent.kind) {
     case "emergency":
