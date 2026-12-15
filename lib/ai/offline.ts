@@ -1,14 +1,16 @@
 import type { Appointment, Doctor, DoctorId, Intent, InterpretInput, InterpretResult } from "../types";
 import { findDate, findTime } from "./dates";
 
-export const sameTime = /\b(?:same time|usi (?:waqt|time)|wahi (?:waqt|time)|same waqt)\b/i;
+export const sameTime = /\b(?:same|usi|wahi|isi)\s+(?:time|waqt|slot)\b/i;
+export const sameDate = /\b(?:same|usi|wahi|isi)\s+(?:date|day|din|tareekh)\b/i;
+const doctorSwitch = /\b(?:change|switch)\s+(?:(?:my|the)\s+)?doctor\s+to\b/i;
 const reschedule = /\b(?:re[ -]?schedule|move|change|shift|switch|postpone|push back|badal(?:\s+do|na)?)\b/i;
 const cancel = /\b(?:cancel|cancellation|mansookh|radd)\b/i;
 const booking = /\b(?:book|schedule|reserve|appointment|visit|milna|dikhana)\b/i;
 const available = /\b(?:availab\w*|openings?|free slots?|slots?|when can i|kab|khali|khaali)\b/i;
 
 export function detectLanguage(text: string): InterpretResult["lang"] {
-  if (/\bko\b/i.test(text)) return "roman_ur";
+  if (/\b(?:ko|usi|wahi|waqt|din|tareekh)\b/i.test(text)) return "roman_ur";
   return /\b(?:aaj|kal|parso[n]?|budh|jumera?t|jumma|juma|hafta|itwar|agle|agli|pir|mangal|baj[ey]|saarh\w*|haan|han|nahi|nahin|nai|theek|rehne|hoon|hai[n]?|mera|meri|mere|mujhe|chahiye|saans|seene|dard|dikhao|sab|kar do|kar den|salam|salaam|shukriya)\b/i.test(text)
     ? "roman_ur"
     : "en";
@@ -44,6 +46,10 @@ function appointmentIn(input: InterpretInput, reference: string, includeSlot = t
 
 export function directReply(message: string): Intent | undefined {
   const text = message.trim().replace(/[.!?]+$/, "").trim();
+  if (/\b(?:sitrep|status|meri appointment kab hai)\b/i.test(text)
+    || /\b(?:did(?:n['’]?t)? i|did i not|have i)\s+(?:already\s+)?(?:change[d]?|switch(?:ed)?) my doctor\b/i.test(text)) {
+    return { kind: "list_my_appointments" };
+  }
   if (/^haa?n[, ]+theek hai$/i.test(text)) return { kind: "confirm" };
   if (/^nahin?[, ]+rehne do$/i.test(text)) return { kind: "decline" };
   if (/^(?:yes|yeah|yep|haan|han|ok(?:ay)?|theek hai|confirm)(?:[, ]+(?:please|thanks|kar (?:do|den)))?$/i.test(text)) return { kind: "confirm" };
@@ -65,7 +71,7 @@ export function slotReply(input: InterpretInput, date?: string, time?: string): 
 export function offeredSlotReply(input: InterpretInput): Intent | undefined {
   const text = input.message.trim();
   if (!input.lastOffer?.length || booking.test(text) || cancel.test(text) || reschedule.test(text)
-    || available.test(text) || sameTime.test(text) || doctorIn(text, input.doctors)
+    || available.test(text) || sameTime.test(text) || sameDate.test(text) || doctorIn(text, input.doctors)
     || /^(?:to|instead)\s|\bkar (?:do|den)\b/i.test(text)) return undefined;
   return slotReply(input, findDate(text, input.today) ?? undefined, findTime(text) ?? undefined);
 }
@@ -82,6 +88,21 @@ export function rescheduleParts(text: string) {
     : { reference: before, destination: after, split: true };
 }
 
+export function refersToMove(text: string): boolean {
+  return doctorSwitch.test(text) || sameDate.test(text) || sameTime.test(text);
+}
+
+// Only locally authored text can be shown directly in chat.
+export function chatReply(kind: "smalltalk" | "unclear", text: string): Intent {
+  const urdu = detectLanguage(text) === "roman_ur";
+  if (kind === "smalltalk") {
+    return { kind, reply: urdu ? "Main appointment mein aap ki madad kar sakti hoon." : "I can help with your clinic appointments." };
+  }
+  return { kind, question: urdu
+    ? "Aap appointment book, reschedule ya cancel karna chahte hain?"
+    : "Would you like to book, reschedule, or cancel an appointment?" };
+}
+
 export function parseOffline(input: InterpretInput): Intent {
   const text = input.message.trim();
   const date = findDate(text, input.today) ?? undefined;
@@ -94,12 +115,12 @@ export function parseOffline(input: InterpretInput): Intent {
   const reply = directReply(text);
   if (reply) return reply;
 
-  if (cancel.test(text) || (cancel.test(prior) && Boolean(doctorId || date || time || /\b(?:appointment\s*#|#)\d+\b/.test(text)))) {
+  if (cancel.test(text) || (!refersToMove(text) && cancel.test(prior) && Boolean(doctorId || date || time || /\b(?:appointment\s*#|#)\d+\b/.test(text)))) {
     return { kind: "cancel", appointmentId: appointmentIn(input, text)?.id };
   }
   const changeInUrdu = input.myAppointments.length > 0 && date && /\bkar (?:do|den)\b/i.test(text)
     && !/\b(?:book|new|naya|nayi)\b/i.test(text);
-  const replacement = reschedule.test(text) || sameTime.test(text) || changeInUrdu
+  const replacement = reschedule.test(text) || refersToMove(text) || changeInUrdu
     || /^to\s+/i.test(text) || (reschedule.test(prior) && Boolean(date || time));
   if (replacement) {
     const { reference, destination, split } = rescheduleParts(text);
@@ -107,7 +128,7 @@ export function parseOffline(input: InterpretInput): Intent {
     return {
       kind: "reschedule",
       appointmentId: appointment?.id,
-      date: findDate(destination, input.today) ?? undefined,
+      date: sameDate.test(text) ? appointment?.date : findDate(destination, input.today) ?? undefined,
       time: sameTime.test(text) ? appointment?.time ?? "same" : findTime(destination) ?? undefined,
     };
   }
@@ -122,11 +143,8 @@ export function parseOffline(input: InterpretInput): Intent {
     return { kind: "book", doctorId: doctorId ?? doctorIn(prior, input.doctors), date, time, reason };
   }
 
-  const urdu = detectLanguage(text) === "roman_ur";
   if (/^(?:hi|hello|hey|(?:assalam[ -]?[uo][ -]?)?alaikum|salaam|salam|thanks|thank you|shukriya)[.! ]*$/i.test(text)) {
-    return { kind: "smalltalk", reply: urdu ? "Main appointment mein aap ki madad kar sakti hoon." : "I can help with your clinic appointments." };
+    return chatReply("smalltalk", text);
   }
-  return { kind: "unclear", question: urdu
-    ? "Aap appointment book, reschedule ya cancel karna chahte hain?"
-    : "Would you like to book, reschedule, or cancel an appointment?" };
+  return chatReply("unclear", text);
 }

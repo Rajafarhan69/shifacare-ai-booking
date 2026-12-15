@@ -90,6 +90,55 @@ describe("offline understanding", () => {
   });
 });
 
+describe("status and safe chat replies", () => {
+  it.each(["gimme a sitrep", "status", "meri appointment kab hai", "didn't I change my doctor?", "Didn’t I switch my doctor?"])(
+    "routes %s to the patient's appointment list", async (message) => {
+      const json = vi.fn().mockResolvedValue({ kind: "smalltalk", reply: "Appointment ID: 11" });
+      const expected = { kind: "list_my_appointments" };
+      expect(parseOffline(input(message))).toEqual(expected);
+      expect((await interpret(input(message), { llm: { json } })).intent).toEqual(expected);
+      expect(json).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["smalltalk", "unclear"] as const)("discards model prose for %s", async (kind) => {
+    const field = kind === "smalltalk" ? "reply" : "question";
+    const llm: LlmClient = { json: async () => ({
+      kind, [field]: "Appointment ID: 11, Dr. Nadia, Thursday at 11:00, patient #2",
+    }) };
+    const { intent } = await interpret(input("How are things?"), { llm });
+    expect(intent.kind).toBe(kind);
+    expect(JSON.stringify(intent)).not.toMatch(/\d|Nadia|Thursday|\bID\b/i);
+  });
+});
+
+describe("doctor changes and references to the original slot", () => {
+  it.each([
+    ["Change my doctor to Dr. Amna", {}, "en"],
+    ["switch my doctor to the dentist", {}, "en"],
+    ["same date", { date: bilal.date }, "en"],
+    ["same day at 12", { date: bilal.date, time: "12:00" }, "en"],
+    ["usi din", { date: bilal.date }, "roman_ur"],
+    ["wahi waqt", { time: bilal.time }, "roman_ur"],
+    ["switch my doctor to Amna same day same time", { date: bilal.date, time: bilal.time }, "en"],
+  ])("corrects a mistaken booking for %s", async (message, slot, lang) => {
+    const request = input(message, { lastOffer: offer });
+    const llm: LlmClient = { json: async () => ({ kind: "book", doctorId: "amna" }) };
+    const intent = { kind: "reschedule", appointmentId: bilal.id, ...slot };
+    expect(parseOffline(request)).toEqual(intent);
+    expect(await interpret(request, { llm })).toMatchObject({ intent, lang });
+  });
+
+  it("keeps the selected appointment's original day and time over guessed model values", async () => {
+    const other = { ...bilal, id: 7, date: "2026-12-18", time: "12:00" };
+    const request = input("usi din wahi waqt", { myAppointments: [bilal, other] });
+    const llm: LlmClient = { json: async () => ({ kind: "reschedule", appointmentId: 7, date: bilal.date, time: bilal.time }) };
+    expect((await interpret(request, { llm })).intent).toEqual({
+      kind: "reschedule", appointmentId: other.id, date: other.date, time: other.time,
+    });
+  });
+});
+
 describe("interpret with a fake model", () => {
   it.each([
     ["kal 11 baje Dr. Nadia", { kind: "book", doctorId: "nadia", date: "2026-12-16", time: "11:00" }],
