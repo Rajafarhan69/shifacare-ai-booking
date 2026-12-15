@@ -5,6 +5,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Mascot } from "@/components/Brand";
 import { TopBar } from "@/components/TopBar";
+import { SehatBot, type SehatMood } from "@/components/Sehat";
+import { MicButton, ListenButton } from "@/components/Voice";
+import { SlipActions } from "@/components/Slip";
 import type { Appointment, Slot, User } from "@/lib/types";
 
 interface Card { pendingId: number; type: "book" | "reschedule" | "cancel"; title: string; doctor: string; from?: string; to?: string; }
@@ -17,6 +20,7 @@ interface Item {
   done?: boolean;
   card?: Card | null;
   offers?: Offer[];
+  notice?: { id: number; text: string; offer?: { doctorId: string; date: string; time: string } };
 }
 
 const DOCTOR_NAMES: Record<string, string> = { nadia: "Dr. Nadia Rehman", kashif: "Dr. Kashif Mir", amna: "Dr. Amna Farooq" };
@@ -39,6 +43,8 @@ export default function PatientPage() {
   const [flashId, setFlashId] = useState<number | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [cheer, setCheer] = useState(0); // bumps on a confirmed change: Sehat celebrates
+  const [late, setLate] = useState<Record<string, number>>({}); // doctorId -> minutes running late today
   const scroller = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -75,7 +81,14 @@ export default function PatientPage() {
         hist.push({ id: nextId++, kind: "bot", text: `Assalam o alaikum ${me.user.name.split(" ")[0]}! I'm Sehat, ShifaCare's booking assistant. I can book, move or cancel your appointments. Just tell me what you need, in English or Roman Urdu.` });
       }
       if (c.pendingCard) hist.push({ id: nextId++, kind: "bot", text: "This change is still waiting for your confirmation:", card: c.pendingCard });
+      // Waitlist news ("11:00 just opened up") arrives as notices; tapping one asks Sehat to book it.
+      const n = await fetch("/api/notices").then((r) => (r.ok ? r.json() : { notices: [] })).catch(() => ({ notices: [] }));
+      for (const x of n.notices || []) hist.push({ id: nextId++, kind: "bot", tone: "success", text: x.text, notice: x });
       setItems(hist);
+      fetch("/api/clinic/today").then((r) => (r.ok ? r.json() : [])).then((rows) => {
+        const list = Array.isArray(rows) ? rows : rows.doctors || [];
+        setLate(Object.fromEntries(list.filter((d: { delayMinutes?: number }) => d.delayMinutes).map((d: { doctorId: string; delayMinutes: number }) => [d.doctorId, d.delayMinutes])));
+      }).catch(() => {});
     })().catch(() => setItems([{ id: nextId++, kind: "bot", tone: "warn", text: "I couldn't load your data. Please refresh the page." }]));
   }, [router, showAppointments]);
 
@@ -83,6 +96,7 @@ export default function PatientPage() {
 
   function applyOutcome(d: { reply: string; tone?: string; card?: Card | null; offers?: Offer[]; appointments?: Appointment[] }) {
     add({ kind: "bot", text: d.reply, tone: d.tone, card: d.card, offers: d.offers });
+    if (d.tone === "success") setCheer((c) => c + 1);
     if (d.appointments) showAppointments(d.appointments, true);
   }
 
@@ -157,6 +171,11 @@ export default function PatientPage() {
     router.replace("/login");
   }
 
+  // Sehat's face follows the conversation: thinking while working, worried on a problem or emergency, delighted on a confirmed change.
+  const lastBot = [...items].reverse().find((x) => x.kind === "bot");
+  const mood: SehatMood = busy ? "thinking" : lastBot?.tone === "danger" || lastBot?.tone === "warn" ? "worried" : lastBot?.tone === "success" ? "love" : "idle";
+  const MOOD_LINE: Record<SehatMood, string> = { idle: "Booking assistant · type or tap the mic", thinking: "Working on it…", worried: "Let's sort this out together", happy: "Done!", love: "All done. Get well soon!" };
+
   if (!user) return <main style={{ display: "grid", placeItems: "center", minHeight: "100vh" }}><Mascot mood="thinking" size={110} /></main>;
 
   return (
@@ -165,8 +184,11 @@ export default function PatientPage() {
       <main className="page">
         <section className="glass chat" aria-label="Chat with Sehat">
           <div className="chat-head">
-            <Mascot mood={busy ? "thinking" : "hello"} size={44} />
-            <div><h2>Sehat</h2><div className="muted" style={{ fontSize: 13, fontWeight: 700 }}>{busy ? "Working on it…" : "Booking assistant · English or Roman Urdu"}</div></div>
+            <span className="head-bot" key={cheer}>
+              <SehatBot size={58} mood={mood} wave={mood === "love"} />
+              {cheer > 0 && mood === "love" && <span className="burst" aria-hidden>{"♥✦♥✦♥".split("").map((c, i) => <i key={i} style={{ ["--i" as string]: i }}>{c}</i>)}</span>}
+            </span>
+            <div><h2>Sehat</h2><div className="muted" style={{ fontSize: 13, fontWeight: 700 }}>{busy ? "Working on it…" : MOOD_LINE[mood]}</div></div>
           </div>
           <div className="msgs" ref={scroller} aria-live="polite">
             {items.map((it) => {
@@ -182,8 +204,14 @@ export default function PatientPage() {
                 <div key={it.id} style={{ display: "contents" }}>
                   <div className="bot-row">
                     <span className="mini"><Mascot mood={it.tone === "success" ? "happy" : it.tone === "danger" ? "focused" : "hello"} size={34} /></span>
-                    <div className={`msg bot ${it.tone || ""}`}>{it.text}</div>
+                    <div className={`msg bot ${it.tone || ""}`}>{it.text}<div className="msg-tools"><ListenButton text={it.text} /></div></div>
                   </div>
+                  {it.notice?.offer && (
+                    <div className="offers">
+                      <button disabled={busy} onClick={() => send(`Book ${DOCTOR_NAMES[it.notice!.offer!.doctorId] ?? it.notice!.offer!.doctorId} on ${it.notice!.offer!.date} at ${it.notice!.offer!.time}`)}>Book it</button>
+                      <button disabled={busy} onClick={() => { fetch(`/api/notices/${it.notice!.id}/dismiss`, { method: "POST" }).catch(() => {}); patch(it.id, { notice: undefined }); }}>No thanks</button>
+                    </div>
+                  )}
                   {it.card && (
                     <div className="confirm" role="group" aria-label={it.card.title}>
                       <h3>{it.card.title}</h3>
@@ -216,9 +244,10 @@ export default function PatientPage() {
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text); } }}
               aria-label="Message"
             />
+            <MicButton disabled={busy} onText={(t) => send(t)} onError={(m) => add({ kind: "bot", tone: "warn", text: m })} />
             <button className="send" disabled={busy || !text.trim()} aria-label="Send">↑</button>
           </form>
-          <div className="hint">Enter to send · Shift+Enter for a new line · Sehat never books without your Confirm</div>
+          <div className="hint">Enter to send · 🎤 tap the mic to speak (English, Roman Urdu or Urdu) · Sehat never books without your Confirm</div>
         </section>
 
         <aside className="side-panel">
@@ -232,7 +261,8 @@ export default function PatientPage() {
                 <div key={a.id} className={`appt ${flashId === a.id ? "flash" : ""}`}>
                   <div className="when">{fmt(a)}</div>
                   <div className="who2">{DOCTOR_NAMES[a.doctorId]} · {DOCTOR_SPEC[a.doctorId]}</div>
-                  <div style={{ marginTop: 8 }}><span className="chip ok">● Booked</span>{a.reason ? <span className="muted" style={{ fontSize: 13, marginLeft: 8 }}>{a.reason}</span> : null}</div>
+                  <div style={{ marginTop: 8 }}><span className="chip ok">● Booked</span>{a.date === today && late[a.doctorId] ? <span className="chip wait" style={{ marginLeft: 6 }}>Running {late[a.doctorId]} min late</span> : null}{a.reason ? <span className="muted" style={{ fontSize: 13, marginLeft: 8 }}>{a.reason}</span> : null}</div>
+                  <SlipActions a={a} />
                 </div>
               ))
             )}

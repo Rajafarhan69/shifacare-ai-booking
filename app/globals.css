@@ -199,3 +199,20 @@ table.tbl{width:100%;border-collapse:separate;border-spacing:0 6px;min-width:620
   .demo-list{grid-template-columns:1fr}
   .who .name{display:none}
 }
+
+/* chat extras: live Sehat, celebration, voice, slip */
+.head-bot{position:relative;display:inline-flex}
+.burst{position:absolute;left:50%;top:10px;pointer-events:none}
+.burst i{position:absolute;font-style:normal;color:#FF8FA3;font-weight:800;animation:burst 1.4s var(--ease) both;animation-delay:calc(var(--i) * 60ms)}
+@keyframes burst{0%{opacity:0;transform:translate(0,0) scale(.4)}30%{opacity:1}100%{opacity:0;transform:translate(calc((var(--i) - 2) * 22px),-46px) scale(1.2)}}
+.msg-tools{margin-top:6px}
+.listen{border:1px solid var(--line);background:rgba(255,255,255,.8);border-radius:99px;padding:3px 10px;font-size:12px;font-weight:800;color:var(--teal)}
+.listen:hover{box-shadow:0 0 0 3px rgba(52,220,199,.25)}.listen.play{background:var(--deep);color:var(--mist);border-color:var(--deep)}
+.msg.bot.danger .listen{color:var(--red-ink)}
+.mic-btn{width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--mist);color:var(--deep);display:grid;place-items:center;flex-shrink:0;font-weight:800;transition:transform .15s}
+.mic-btn:active{transform:scale(.92)}
+.mic-btn.rec{background:var(--red);color:#fff;border-color:var(--red);animation:micpulse 1.2s infinite}
+@keyframes micpulse{0%{box-shadow:0 0 0 0 rgba(255,91,74,.55)}100%{box-shadow:0 0 0 14px rgba(255,91,74,0)}}
+.slip-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.slip-acts button,.slip-acts a{border:1px solid var(--line);background:var(--mist);border-radius:99px;padding:6px 12px;font-size:12px;font-weight:800;color:var(--deep)}
+.slip-acts button:hover,.slip-acts a:hover{box-shadow:0 0 0 3px rgba(52,220,199,.25)}
