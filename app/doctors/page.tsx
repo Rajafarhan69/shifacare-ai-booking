@@ -14,7 +14,7 @@ export default function Doctors() {
   const wd = weekday(today.date);
   return (
     <div className="site info">
-      <SiteNav dark />
+      <SiteNav />
       <section className="info-hero">
         <div>
           <p className="eyebrow-l">DOCTORS &amp; TIMETABLE</p>
@@ -22,7 +22,7 @@ export default function Doctors() {
           <p>Every appointment is 30 minutes. The clinic is closed on Saturday and Sunday. Ask Sehat for a day and it shows the real free times.</p>
           <Link href="/login" className="h-go" style={{ marginTop: 10 }}>Book by chat <span>→</span></Link>
         </div>
-        <SehatBot size={190} mood="happy" prop="calendar" className="float-slow" />
+        <SehatBot size={190} mood="happy" className="float-slow" />
       </section>
       <div className="tt-wrap">
         <table className="tt">
@@ -43,7 +43,7 @@ export default function Doctors() {
       <div className="cards3">
         {DOCTORS.map((doc, i) => (
           <article key={doc.id}>
-            <SehatBot size={70} mood={i === 2 ? "love" : "happy"} prop={i === 0 ? "clipboard" : undefined} />
+            <SehatBot size={70} mood={i === 2 ? "love" : "happy"} />
             <h3>{doc.name}</h3>
             <p>{doc.speciality}. {doc.days.map((d) => NAMES[d]).join(", ")}, {doc.start}–{doc.end}.</p>
             <p className="muted" style={{ fontSize: 14 }}>Try: “{["Kal Dr. Nadia ke paas 11 baje", "Is the dentist free on Friday?", "Bachon ki doctor jumeraat ko"][i] ?? `Book ${doc.shortName}`}”</p>

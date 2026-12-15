@@ -4,7 +4,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Mascot, Logo } from "@/components/Brand";
+import { Logo } from "@/components/Brand";
+import { SehatBot } from "@/components/Sehat";
 
 const DEMO = [
   { email: "bilal@shifacare.example", name: "Bilal Hassan", note: "Patient · has an appointment" },
@@ -14,6 +15,9 @@ const DEMO = [
   { email: "reception@shifacare.example", name: "Reception", note: "Admin · sees everything" },
   { email: "nadia@shifacare.example", name: "Dr. Nadia", note: "Doctor · own schedule" },
 ];
+
+const TINTS = ["t-mint", "t-sky", "t-peach", "t-butter", "t-lav", "t-mint"];
+const SAYS = ["Salaam! Kaise tabiyat hai?", "Tap a demo account to try me.", "I never book without your yes."];
 
 function homeFor(role: string) {
   return role === "patient" ? "/patient" : "/reception";
@@ -25,6 +29,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
+  const [say, setSay] = useState(0);
 
   // Already logged in? Go straight to the right screen.
   useEffect(() => {
@@ -47,49 +53,46 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="login-wrap">
-      <section className="hero">
-        <Link href="/" className="brand" style={{ position: "relative", zIndex: 1 }} aria-label="ShifaCare home">
-          <Logo size={42} />
-          <div><b style={{ color: "#fff" }}>ShifaCare</b><small style={{ color: "var(--light)" }}>← Back to home</small></div>
-        </Link>
-        <h1>Book your doctor <span>by just chatting.</span></h1>
-        <p>Tell Sehat what you need, in English or Roman Urdu. It checks the real schedule, shows you the exact slot and only saves after you press Confirm.</p>
-        <div className="steps">
-          <div><i>1</i>&ldquo;Parson busy hoon, Friday kar do&rdquo;</div>
-          <div><i>2</i>Sehat checks Dr. Nadia&apos;s real free slots</div>
-          <div><i>3</i>You confirm. Reception sees the change.</div>
-        </div>
-        <div className="mascot-spot floaty"><Mascot mood="hello" size={170} /></div>
+    <main className="lg">
+      <span className="lg-bub b1" /><span className="lg-bub b2" /><span className="lg-bub b3" /><span className="lg-bub b4" />
+      <header className="lg-top glass">
+        <Link href="/" className="lg-brand" aria-label="ShifaCare home"><Logo size={36} /><b>ShifaCare</b></Link>
+        <Link href="/" className="lg-back">← Back to home</Link>
+      </header>
+
+      <section className="lg-hero">
+        <div className="lg-say" role="status">{SAYS[say]}</div>
+        <button type="button" className="lg-bot" onClick={() => setSay((n) => (n + 1) % SAYS.length)} aria-label="Tap Sehat">
+          <SehatBot size={230} mood={say % 2 ? "love" : "happy"} />
+        </button>
+        <h1>Line nahi. <span>Seedha doctor.</span></h1>
+        <p>Book, move or cancel your visit by chatting. English or Roman Urdu.</p>
       </section>
 
-      <section className="glass login-card">
-        <div className="eyebrow">Welcome back</div>
-        <h2>Log in</h2>
-        <p className="muted" style={{ margin: 0 }}>Use your clinic account.</p>
+      <section className="lg-card">
+        <h2>Welcome <b>back</b></h2>
+        <p className="lg-sub">Log in to chat with Sehat about your visits.</p>
         <form onSubmit={submit}>
-          <div className="field">
-            <label htmlFor="email">Email</label>
-            <input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@shifacare.example" required />
-          </div>
-          <div className="field">
-            <label htmlFor="pw">Password</label>
-            <input id="pw" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          </div>
-          {error && <div className="err" role="alert">{error}</div>}
-          <button className="btn main" style={{ marginTop: 20, width: "100%", justifyContent: "space-between", paddingLeft: 22 }} disabled={busy}>
-            {busy ? "Logging in…" : "Log in"} <span className="go">→</span>
-          </button>
+          <label htmlFor="email">Email</label>
+          <div className="lg-in"><span aria-hidden="true">✉</span>
+            <input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@shifacare.example" required /></div>
+          <label htmlFor="pw">Password</label>
+          <div className="lg-in"><span aria-hidden="true">🔒</span>
+            <input id="pw" type={show ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <button type="button" className="lg-eye" onClick={() => setShow((v) => !v)} aria-label={show ? "Hide password" : "Show password"}>{show ? "Hide" : "Show"}</button></div>
+          {error && <div className="err" role="alert">✕ {error}</div>}
+          <button className="lg-go" disabled={busy}>{busy ? "Logging in…" : "Log in"}</button>
         </form>
-        <div className="eyebrow" style={{ marginTop: 26 }}>Demo accounts · password Demo123!</div>
-        <div className="demo-list">
-          {DEMO.map((d) => (
-            <button key={d.email} type="button" onClick={() => { setEmail(d.email); setPassword("Demo123!"); setError(""); }}>
-              <b>{d.name}</b><span>{d.note}</span>
+        <div className="lg-or"><span />or tap a demo account (password Demo123!)<span /></div>
+        <div className="lg-demo">
+          {DEMO.map((d, i) => (
+            <button key={d.email} type="button" className={TINTS[i % TINTS.length]} onClick={() => { setEmail(d.email); setPassword("Demo123!"); setError(""); }}>
+              <i>{d.name[d.name.startsWith("Dr.") ? 4 : 0]}</i><span><b>{d.name}</b><small>{d.note}</small></span>
             </button>
           ))}
         </div>
       </section>
+      <p className="lg-sos">Emergency? Call <a href="tel:1122">1122</a></p>
     </main>
   );
 }

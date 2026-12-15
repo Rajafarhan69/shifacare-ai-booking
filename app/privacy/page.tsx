@@ -13,7 +13,7 @@ const ITEMS = [
 export default function Privacy() {
   return (
     <div className="site info">
-      <SiteNav dark />
+      <SiteNav />
       <section className="info-hero">
         <div>
           <p className="eyebrow-l">PRIVACY</p>

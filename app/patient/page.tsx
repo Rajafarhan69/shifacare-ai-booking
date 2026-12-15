@@ -181,21 +181,32 @@ export default function PatientPage() {
   // Sehat's face follows the conversation: thinking while working, worried on a problem or emergency, delighted on a confirmed change.
   const lastBot = [...items].reverse().find((x) => x.kind === "bot");
   const mood: SehatMood = busy ? "thinking" : lastBot?.tone === "danger" || lastBot?.tone === "warn" ? "worried" : lastBot?.tone === "success" ? "love" : "idle";
-  const MOOD_LINE: Record<SehatMood, string> = { idle: "Booking assistant · type or tap the mic", thinking: "Working on it…", worried: "Let's sort this out together", happy: "Done!", love: "All done. Get well soon!" };
+  const MOOD_LINE: Record<SehatMood, string> = { idle: "Salaam! What can I do for you today?", thinking: "Working on it…", worried: "Let's sort this out together", happy: "Done!", love: "All done. Get well soon!" };
 
   if (!user) return <main style={{ display: "grid", placeItems: "center", minHeight: "100vh" }}><Mascot mood="thinking" size={110} /></main>;
 
   return (
     <>
       <TopBar name={user.name} roleLabel="Patient" clinicToday={today} onLogout={logout} />
-      <main className="page">
-        <section className={`glass chat ${ur ? "urdu" : ""}`} aria-label="Chat with Sehat">
+      <main className="page studio">
+        <aside className="rail" aria-label="Sehat">
+          <span className="rail-bub r1" /><span className="rail-bub r2" />
+          <span className="head-bot rail-bot" key={cheer}>
+            <SehatBot size={170} mood={mood} wave={mood === "love" || mood === "idle"} />
+            {cheer > 0 && mood === "love" && <span className="burst" aria-hidden>{"♥✦♥✦♥".split("").map((c, i) => <i key={i} style={{ ["--i" as string]: i }}>{c}</i>)}</span>}
+          </span>
+          <div className="rail-say" role="status" key={mood}>{busy ? "Checking the real timetable…" : MOOD_LINE[mood]}</div>
+          <p className="rail-note">My face follows our chat: thinking, worried, happy.</p>
+          <div className="rail-foot">
+            <span className="rail-chip">🎤 Speak Urdu, Roman Urdu or English</span>
+            <a className="rail-sos" href="tel:1122">Emergency? Call 1122</a>
+          </div>
+        </aside>
+        <section className={`chat ${ur ? "urdu" : ""}`} aria-label="Chat with Sehat">
           <div className="chat-head">
-            <span className="head-bot" key={cheer}>
-              <SehatBot size={58} mood={mood} wave={mood === "love"} />
-              {cheer > 0 && mood === "love" && <span className="burst" aria-hidden>{"♥✦♥✦♥".split("").map((c, i) => <i key={i} style={{ ["--i" as string]: i }}>{c}</i>)}</span>}
-            </span>
-            <div style={{ flex: 1 }}><h2>Sehat</h2><div className="muted" style={{ fontSize: 13, fontWeight: 700 }}>{busy ? "Working on it…" : MOOD_LINE[mood]}</div></div>
+            <span className="head-bot head-mini" aria-hidden="true"><SehatBot size={40} mood={mood} wave={false} label="" /></span>
+            <div style={{ flex: 1 }}><h2>Chat with Sehat</h2></div>
+            <span className={`live-chip ${busy ? "on" : ""}`}>{busy ? "● working…" : "● online"}</span>
             <button type="button" className={`lang-toggle ${ur ? "on" : ""}`} onClick={() => setUr((x) => !x)} aria-pressed={ur} title="Switch the interface to Urdu script">{ur ? "English" : "اردو"}</button>
           </div>
           <div className="msgs" ref={scroller} aria-live="polite">
@@ -259,14 +270,14 @@ export default function PatientPage() {
         </section>
 
         <aside className="side-panel">
-          <section className="glass panel" aria-label="My appointments">
+          <section className="panel appts-panel" aria-label="My appointments">
             <div className="eyebrow">{ur ? UR.upcoming : "Upcoming"}</div>
             <h2 className={ur ? "nastaliq" : ""}>{ur ? UR.appts : "My appointments"}</h2>
             {appts.length === 0 ? (
               <div className="empty"><Mascot mood="sleepy" size={80} />{ur ? UR.none : <>No appointments yet.<br />Ask Sehat to book one.</>}</div>
             ) : (
-              appts.map((a) => (
-                <div key={a.id} className={`appt ${flashId === a.id ? "flash" : ""}`}>
+              appts.map((a, i) => (
+                <div key={a.id} className={`appt ${i === 0 ? "next" : ""} ${flashId === a.id ? "flash" : ""}`}>
                   <div className="when">{fmt(a)}</div>
                   <div className="who2">{DOCTOR_NAMES[a.doctorId]} · {DOCTOR_SPEC[a.doctorId]}</div>
                   <div style={{ marginTop: 8 }}><span className="chip ok">● Booked</span>{a.date === today && late[a.doctorId] ? <span className="chip wait" style={{ marginLeft: 6 }}>Running {late[a.doctorId]} min late</span> : null}{a.reason ? <span className="muted" style={{ fontSize: 13, marginLeft: 8 }}>{a.reason}</span> : null}</div>
@@ -275,7 +286,7 @@ export default function PatientPage() {
               ))
             )}
           </section>
-          <section className="glass panel docs" aria-label="Clinic hours">
+          <section className="panel docs" aria-label="Clinic hours">
             <div className={`eyebrow ${ur ? "nastaliq" : ""}`}>{ur ? UR.hours : "Clinic hours"}</div>
             <div className="d"><span><b>Dr. Nadia Rehman</b><br />General Physician</span><span>Mon–Fri<br />10:00–13:00</span></div>
             <div className="d"><span><b>Dr. Kashif Mir</b><br />Dentist</span><span>Mon, Wed, Fri<br />15:00–18:00</span></div>
