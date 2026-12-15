@@ -26,7 +26,8 @@ async function moveOf(patientId: number, to: Slot): Promise<PendingAction> {
   return { type: "reschedule", appointmentId: a.id, doctorId: a.doctorId, from: { date: a.date, time: a.time }, to };
 }
 
-beforeEach(() => clinic.resetDemoData());
+// 60 s: the first run starts PGlite (WASM Postgres), slow when many test files run in parallel.
+beforeEach(() => clinic.resetDemoData(), 60_000);
 
 describe("seed and login", () => {
   it("has exactly the three seeded appointments, none for Hira", async () => {

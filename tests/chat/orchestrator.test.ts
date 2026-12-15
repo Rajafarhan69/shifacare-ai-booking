@@ -27,10 +27,11 @@ const booked = async () => (await clinic.getAllAppointments()).filter((a) => a.s
 const slotsOf = (offers: { slot: { date: string; time: string } }[] = []) => offers.map((o) => `${o.slot.date} ${o.slot.time}`);
 
 // Reset like the reception button does: seed bookings back, chats, pendings and offered slots cleared.
+// 60 s: the first run starts PGlite (WASM Postgres), slow when many test files run in parallel.
 beforeEach(async () => {
   await clinic.resetDemoData();
   await clearAllCtx();
-});
+}, 60_000);
 
 describe("change doctor -> same date -> pick slot -> confirm", () => {
   it("moves Bilal's appointment to Dr. Amna without creating a second booking", async () => {

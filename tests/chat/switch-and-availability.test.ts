@@ -30,7 +30,7 @@ beforeEach(async () => {
   forced = null;
   await clinic.resetDemoData();
   await clearAllCtx();
-});
+}, 60_000); // the first run starts PGlite, slow when many test files run in parallel
 
 describe("an extra appointment is a new booking, not a doctor switch", () => {
   it("'Book another appointment with Dr. Amna…' gives a book card and keeps Bilal's Nadia booking", async () => {
