@@ -1,0 +1,13 @@
+/* Mic + Listen styles in the Tropical Aqua look. Uses the app's tokens if present, else these fallbacks. */
+.mic-btn{width:46px;height:46px;flex-shrink:0;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;
+  background:var(--line,#CFF3EC);color:var(--deep,#004D4D);cursor:pointer;transition:box-shadow .2s,transform .15s}
+.mic-btn:hover{box-shadow:0 0 0 4px rgba(52,220,199,.25)}.mic-btn:active{transform:scale(.94)}
+.mic-btn.rec{background:var(--red,#FF5B4A)!important;color:#fff;box-shadow:0 0 0 6px rgba(255,91,74,.25);animation:mic-pulse 1.2s ease-in-out infinite}
+@keyframes mic-pulse{50%{box-shadow:0 0 0 12px rgba(255,91,74,.12)}}
+.voice-listen{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 16px;border-radius:99px;font:700 13px var(--body,Manrope,system-ui);
+  background:transparent;border:1px solid rgba(166,244,234,.35);color:var(--mist,#E8FFFB);cursor:pointer}
+.voice-listen:hover{box-shadow:0 0 0 4px rgba(52,220,199,.25)}
+.voice-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99;max-width:min(92vw,460px);padding:12px 18px;
+  border-radius:16px;background:var(--deep,#004D4D);color:var(--mist,#E8FFFB);font:600 14px var(--body,Manrope,system-ui)}
+[dir=rtl] .voice-listen,.ur .voice-listen{font-family:'Noto Nastaliq Urdu',serif}
+@media (prefers-reduced-motion:reduce){.mic-btn.rec{animation:none}}
