@@ -107,7 +107,9 @@ async function proposeSlot(
 
   if (!check.ok) {
     const { reply, offers } = await explainProblem(check, p.doctorId, p.slot, lang, emit);
-    return finish(user, { reply, offers: offersFrom(offers), tone: "warn" }, offers.length
+    // A new booking for a taken time can also wait for that exact time (not for moves: see waitlistOffer).
+    const extra = check.problem === "ALREADY_BOOKED" && p.action === "book" ? await waitlistOffer(user, lang, p.doctorId, p.slot) : "";
+    return finish(user, { reply: reply + extra, offers: offersFrom(offers), tone: "warn" }, offers.length
       ? { action: p.action, doctorId: p.doctorId, appointmentId: p.appointment?.id, offers, reason: p.reason }
       : null);
   }
@@ -274,6 +276,17 @@ async function fullyBooked(user: User, lang: Lang, doctorId: DoctorId, date: str
   return t(lang,
     `${doc.name} is fully booked on ${dayLabel(date)}. Want me to put you on the waitlist? I'll tell you here if a slot frees up.`,
     `${dayLabel(date)} ko ${doc.name} fully booked hain. Kya aap ko waitlist par daal doon? Koi slot khaali hua to yahan bata diya jayega.`);
+}
+
+/**
+ * "Or want me to put you on the waitlist for 11:00?" after a taken slot, remembered so a typed "yes" joins.
+ * Only for new bookings: for a move, the notice's "Book it" would make a second appointment.
+ */
+async function waitlistOffer(user: User, lang: Lang, doctorId: DoctorId, slot: Slot) {
+  await setWaitlistAsk(user.id, doctorId, slot.date, slot.time);
+  return t(lang,
+    `\nOr, if you'd rather have ${slot.time}, want me to put you on the waitlist? I'll tell you here if it frees up.`,
+    `\nYa agar aap ko ${slot.time} hi chahiye, to kya waitlist par daal doon? Khaali hua to yahan bata diya jayega.`);
 }
 
 /** Puts the patient on the waitlist (or books straight away if the slot is actually free). */
@@ -571,6 +584,7 @@ export async function handleMessage(user: User, message: string, emit: Emit): Pr
 
 /** A click on an offered slot button: same checks as typing the time. */
 export async function pickOfferedSlot(user: User, slot: Slot, emit: Emit): Promise<ChatOutcome> {
+  await takeWaitlistAsk(user.id); // a button tap answers the last reply, so its waitlist question is over
   const ctx = await readCtx(user.id);
   if (!ctx) return finish(user, { reply: "That offer has expired. Please ask again, e.g. \"Book Dr. Nadia on Friday\".", tone: "warn" }, undefined);
   const appts = await getMyAppointments(user.id);
@@ -580,6 +594,7 @@ export async function pickOfferedSlot(user: User, slot: Slot, emit: Emit): Promi
 
 /** Confirm / Cancel from a button or a typed "yes"/"no". The only path that changes data. */
 export async function applyDecision(user: User, pendingId: number, decision: "confirm" | "cancel", lang: Lang, emit: Emit): Promise<ChatOutcome> {
+  await takeWaitlistAsk(user.id); // Confirm/Cancel answers the card, so an older waitlist question is over
   if (decision === "cancel") {
     await declinePending(user.id, pendingId);
     return finish(user, { reply: t(lang, "Okay, nothing was changed. Your appointments are exactly as before.", "Theek hai, kuch nahi badla. Appointments pehle jaisi hain."), tone: "ok" }, null);
@@ -596,5 +611,6 @@ export async function applyDecision(user: User, pendingId: number, decision: "co
   const ctx: ChatCtx | null = a && a.type !== "cancel" && offers.length
     ? { action: a.type === "reschedule" ? "reschedule" : "book", doctorId: a.doctorId, appointmentId: a.type === "reschedule" ? a.appointmentId : undefined, offers }
     : null;
-  return finish(user, { reply: res.message + (offers.length ? t(lang, "\nHere are the nearest free slots:", "\nQareebi khaali slots:") : ""), offers: offersFrom(offers), tone: "warn" }, ctx);
+  const extra = a?.type === "book" && res.problem === "ALREADY_BOOKED" ? await waitlistOffer(user, lang, a.doctorId, a.slot) : "";
+  return finish(user, { reply: res.message + (offers.length ? t(lang, "\nHere are the nearest free slots:", "\nQareebi khaali slots:") : "") + extra, offers: offersFrom(offers), tone: "warn" }, ctx);
 }

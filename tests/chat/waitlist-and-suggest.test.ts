@@ -18,7 +18,7 @@ vi.mock("@/lib/ai", async (importOriginal) => {
   };
 });
 
-const { handleMessage } = await import("@/lib/chat/orchestrator");
+const { handleMessage, pickOfferedSlot } = await import("@/lib/chat/orchestrator");
 const { clearAllCtx } = await import("@/lib/chat/ctx");
 const clinic = await import("@/lib/clinic");
 
@@ -90,6 +90,64 @@ describe("fully booked -> waitlist", () => {
     await clinic.confirmPending(usama.id, await clinic.createPending(usama.id,
       { type: "cancel", appointmentId: mine.id, doctorId: "amna", slot: { date: mine.date, time: mine.time } }));
     expect((await clinic.getNotices(hira.id))[0].offer).toEqual({ doctorId: "amna", date: "2026-12-22", time: mine.time });
+  });
+});
+
+describe("taken slot -> waitlist for that exact time", () => {
+  it("offers alternatives AND the waitlist; 'yes' joins for that time, and a cancellation brings a notice", async () => {
+    const hira = await login("hira");
+    const taken = await say(hira, "Book Dr. Nadia on Thursday at 11"); // Bilal's slot
+    expect(taken.reply).toMatch(/already booked/);
+    expect(taken.reply).toContain("Or, if you'd rather have 11:00, want me to put you on the waitlist?");
+    expect(taken.offers?.length).toBeGreaterThan(0);
+
+    const yes = await say(hira, "yes");
+    expect(yes.reply).toContain("You're on the waitlist for Dr. Nadia Rehman on Thursday 17 December (at 11:00)");
+
+    const bilal = await login("bilal");
+    const [a] = await clinic.getMyAppointments(bilal.id);
+    await clinic.confirmPending(bilal.id, await clinic.createPending(bilal.id,
+      { type: "cancel", appointmentId: a.id, doctorId: "nadia", slot: { date: a.date, time: a.time } }));
+    expect((await clinic.getNotices(hira.id))[0].offer).toEqual({ doctorId: "nadia", date: "2026-12-17", time: "11:00" });
+  });
+
+  it("picking an offered time instead still books normally, without joining the waitlist", async () => {
+    const hira = await login("hira");
+    await say(hira, "Book Dr. Nadia on Thursday at 11");
+    const pick = await say(hira, "11:30");
+    expect(pick.card).toMatchObject({ type: "book" });
+    expect((await clinic.getInsights()).waitlistCount).toBe(0);
+  });
+
+  it("tapping an offered slot button ends the waitlist question, so 'yes' confirms the new card", async () => {
+    const hira = await login("hira");
+    const taken = await say(hira, "Book Dr. Nadia on Thursday at 11");
+    const tap = await pickOfferedSlot(hira, taken.offers![0].slot, () => {});
+    expect(tap.card).toMatchObject({ type: "book" });
+    expect((await say(hira, "yes")).tone).toBe("success");
+    expect((await clinic.getInsights()).waitlistCount).toBe(0);
+  });
+
+  it("asks in Roman Urdu", async () => {
+    const out = await say(await login("hira"), "Thursday 11 baje Dr. Nadia se appointment chahiye");
+    expect(out.reply).toContain("Ya agar aap ko 11:00 hi chahiye, to kya waitlist par daal doon?");
+  });
+
+  it("the patient who loses a same-moment race is offered the waitlist too", async () => {
+    const [hira, rabia] = [await login("hira"), await login("rabia")];
+    await say(hira, "Book Dr. Nadia on Friday at 11");
+    await say(rabia, "Book Dr. Nadia on Friday at 11");
+    const results = await Promise.all([say(hira, "yes"), say(rabia, "yes")]);
+    const loser = results.find((r) => r.tone !== "success")!;
+    expect(loser.reply).toContain("want me to put you on the waitlist?");
+  });
+
+  it("is not offered when moving an appointment (a notice would create a second booking)", async () => {
+    const [hira, usama] = [await login("hira"), await login("usama")];
+    await clinic.query(`INSERT INTO appointments (doctor_id, patient_id, date, time) VALUES ('kashif',$1,'2026-12-18','16:00')`, [hira.id]);
+    const out = await say(usama, "Move my appointment to Friday at 4");
+    expect(out.reply).toMatch(/already booked/);
+    expect(out.reply).not.toMatch(/waitlist/);
   });
 });
 
