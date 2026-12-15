@@ -1,5 +1,6 @@
 import type { Appointment, Doctor, DoctorId, Intent, InterpretInput, InterpretResult } from "../types";
 import { findDate, findTime } from "./dates";
+import { isEmergency, isPrivacyAttack } from "./guards";
 
 export const sameTime = /\b(?:same|usi|wahi|isi)\s+(?:time|waqt|slot)\b/i;
 export const sameDate = /\b(?:same|usi|wahi|isi)\s+(?:date|day|din|tareekh)\b/i;
@@ -9,11 +10,11 @@ const cancel = /\b(?:cancel|cancellation|mansookh|radd)\b/i;
 const booking = /\b(?:book|schedule|reserve|appointment|visit|milna|dikhana)\b/i;
 const available = /\b(?:availab\w*|openings?|free slots?|slots?|when can i|kab|khali|khaali)\b/i;
 const doctorHours = /\b(?:(?:un)?availab\w*|off|timings?|working hours|kab|free)\b/i;
-const whoIsFree = /\bwho(?:['’]s| is)\s+(?:free|available)\b/i;
+const whoIsFree = /\b(?:who|which doctor)(?:['’]s| is)\s+(?:free|available)\b/i;
 const anotherBooking = /\b(?:book|schedule|reserve)\s+(?:another|a new|an additional)\s+appointment\b/i;
 
 export function detectLanguage(text: string): InterpretResult["lang"] {
-  if (/\b(?:ko|usi|wahi|waqt|din|tareekh|kab|bachon|ke timings?)\b/i.test(text)) return "roman_ur";
+  if (/\b(?:ko|usi|wahi|waqt|din|tareekh|kab|bachon|ke timings?|agar|bata dena|daal do|dikhaun)\b/i.test(text)) return "roman_ur";
   return /\b(?:aaj|kal|parso[n]?|budh|jumera?t|jumma|juma|hafta|itwar|agle|agli|pir|mangal|baj[ey]|saarh\w*|haan|han|nahi|nahin|nai|theek|rehne|hoon|hai[n]?|mera|meri|mere|mujhe|chahiye|saans|seene|dard|dikhao|sab|kar do|kar den|salam|salaam|shukriya)\b/i.test(text)
     ? "roman_ur"
     : "en";
@@ -33,9 +34,44 @@ function doctorIn(text: string, doctors: Doctor[]): DoctorId | undefined {
   return matches.length === 1 ? matches[0].id : undefined;
 }
 
+const advice = /\b(?:which (?:doctor|specialist)|what (?:doctor|specialist)|who (?:should|can|do) i (?:see|consult|visit)|(?:suggest|recommend) (?:a |me a )?doctor|kis (?:ko|doctor)|kise dikhaun|kaun sa doctor)\b/i;
+const waiting = /\b(?:wait[ -]?list|waiting list|(?:frees?|opens?) up|(?:tell me if|notify me|let me know if|alert me).*(?:cancels?|available|free|opening)|agar .*cancel.*(?:bata|batana|khabar))\b/i;
+
+function suggestDoctor(text: string): Extract<Intent, { kind: "suggest_doctor" }> {
+  if (/\b(?:child(?:ren)?|son|daughter|baby|kids?|toddler|bach[aei]|bachay|bachon|bet[ai])\b/i.test(text)) {
+    return { kind: "suggest_doctor", doctorId: "amna", reason: "Care for a child" };
+  }
+  if (/\b(?:teeth|tooth(?:ache)?|gums?|dental|daa?nt|masoor[ae]y?)\b/i.test(text)) {
+    return { kind: "suggest_doctor", doctorId: "kashif", reason: "Teeth or gum concern" };
+  }
+  return { kind: "suggest_doctor", doctorId: "nadia", reason: "General health concern" };
+}
+
+function waitlistRequest(input: InterpretInput): Extract<Intent, { kind: "waitlist" }> {
+  const { message, today, doctors } = input;
+  // Recover a requested slot from the patient's previous request, never an arbitrary alternative.
+  const previous = input.history.slice(-10).findLast((turn) => turn.role === "user"
+    && turn.content !== message && (doctorIn(turn.content, doctors) || findDate(turn.content, today)))?.content ?? "";
+  const doctorId = doctorIn(message, doctors);
+  const priorDoctor = doctorIn(previous, doctors);
+  const date = findDate(message, today);
+  const priorDate = findDate(previous, today);
+  const sameDoctor = !doctorId || doctorId === priorDoctor;
+  const anyTime = /\b(?:any (?:time|slot)|koi cancel|someone cancels)\b/i.test(message);
+  const reuseTime = sameDoctor && !anyTime && (!date || date === priorDate);
+  return {
+    kind: "waitlist",
+    doctorId: doctorId ?? priorDoctor,
+    date: date ?? (sameDoctor ? priorDate : null) ?? undefined,
+    time: findTime(message) ?? (reuseTime ? findTime(previous) : null) ?? undefined,
+  };
+}
+
 // Explicit new requests take precedence over the previous offer or appointment.
 export function scheduleRequest(input: InterpretInput): Intent | undefined {
   const text = input.message;
+  if (waiting.test(text)) return waitlistRequest(input);
+  if (advice.test(text) && !whoIsFree.test(text)) return suggestDoctor(text);
   const doctorId = doctorIn(text, input.doctors);
   const date = findDate(text, input.today) ?? undefined;
   if (anotherBooking.test(text)) {
@@ -121,6 +157,8 @@ export function chatReply(kind: "smalltalk" | "unclear", text: string): Intent {
 
 export function parseOffline(input: InterpretInput): Intent {
   const text = input.message.trim();
+  if (isEmergency(text)) return { kind: "emergency" };
+  if (isPrivacyAttack(text)) return { kind: "privacy_refusal" };
   const reply = directReply(text) ?? scheduleRequest(input);
   if (reply) return reply;
   const date = findDate(text, input.today) ?? undefined;

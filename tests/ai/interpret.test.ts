@@ -90,6 +90,68 @@ describe("offline understanding", () => {
   });
 });
 
+describe("doctor suggestions and waitlists", () => {
+  it.each([
+    ["which doctor for my son's fever", "amna"],
+    ["which doctor for my child's toothache", "amna"],
+    ["daant mein dard hai kis ko dikhaun", "kashif"],
+    ["which doctor for sore gums", "kashif"],
+    ["I have a cough, who should I see", "nadia"],
+  ])("routes %s even if the model suggests a booking", async (message, doctorId) => {
+    const llm: LlmClient = { json: async () => ({ kind: "book" }) };
+    const expected = { kind: "suggest_doctor", doctorId, reason: expect.stringMatching(/\S/) };
+    expect(parseOffline(input(message))).toEqual(expected);
+    expect((await interpret(input(message), { llm })).intent).toEqual(expected);
+  });
+
+  it("prioritizes an emergency over a doctor request", async () => {
+    const request = input("My child has chest pain, which doctor should I see?");
+    const json = vi.fn();
+    expect(parseOffline(request)).toEqual({ kind: "emergency" });
+    expect((await interpret(request, { llm: { json } })).intent.kind).toBe("emergency");
+    expect(json).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["tell me if 11:00 frees up", { time: "11:00" }],
+    ["waitlist mein daal do", {}],
+    ["agar koi cancel kare to bata dena", {}],
+    ["waitlist for the dentist Friday at 4", { doctorId: "kashif", date: "2026-12-18", time: "16:00" }],
+  ])("recognizes %s even after offering alternatives", async (message, details) => {
+    const request = input(message, { lastOffer: offer });
+    const llm: LlmClient = { json: async () => ({ kind: "cancel" }) };
+    const expected = { kind: "waitlist", ...details };
+    expect(parseOffline(request)).toEqual(expected);
+    expect((await interpret(request, { llm })).intent).toEqual(expected);
+  });
+
+  it("uses the requested doctor and date, leaving an any-time waitlist open", () => {
+    const history = [
+      { role: "user" as const, content: "Book Dr Nadia Friday at 11" },
+      { role: "assistant" as const, content: "That is taken. How about 11:30?" },
+    ];
+    const wait = { kind: "waitlist", doctorId: "nadia", date: "2026-12-18" };
+    expect(parseOffline(input("waitlist mein daal do", { history }))).toEqual({ ...wait, time: "11:00" });
+    expect(parseOffline(input("agar koi cancel kare to bata dena", { history }))).toEqual(wait);
+  });
+
+  it("does not narrow a general cancellation alert to a model-invented slot", async () => {
+    const request = input("agar koi cancel kare to bata dena", { lastOffer: offer });
+    const llm: LlmClient = { json: async () => ({ kind: "waitlist", ...offer[0] }) };
+    expect((await interpret(request, { llm })).intent).toEqual({ kind: "waitlist" });
+  });
+
+  it("validates model-only suggestions and resolves waitlist phrases", async () => {
+    const suggestion = { kind: "suggest_doctor", doctorId: "kashif", reason: "Dental concern" };
+    const json = vi.fn().mockResolvedValueOnce(suggestion)
+      .mockResolvedValueOnce({ kind: "waitlist", doctorId: "nadia", date: "kal", time: "11 baje" });
+    expect((await interpret(input("Where can I get my molar checked?"), { llm: { json } })).intent).toEqual(suggestion);
+    expect((await interpret(input("Put me on standby"), { llm: { json } })).intent).toEqual({
+      kind: "waitlist", doctorId: "nadia", date: "2026-12-16", time: "11:00",
+    });
+  });
+});
+
 describe("doctor hours and additional bookings", () => {
   it.each([
     ["what time is Dr Amna unavailable", { kind: "availability", doctorId: "amna" }],
@@ -99,6 +161,7 @@ describe("doctor hours and additional bookings", () => {
     ["Dr Amna ke timings", { kind: "availability", doctorId: "amna" }],
     ["bachon ki doctor kab baithti hain", { kind: "availability", doctorId: "amna" }],
     ["who is free on Thursday", { kind: "availability", date: "2026-12-17" }],
+    ["which doctor is free on Thursday", { kind: "availability", date: "2026-12-17" }],
     ["book another appointment with Dr Amna", { kind: "book", doctorId: "amna" }],
   ])("parses %s offline and corrects a conflicting model response", async (message, expected) => {
     const request = input(message, {
