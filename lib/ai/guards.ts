@@ -9,7 +9,11 @@ export function isEmergency(text: string): boolean {
 }
 
 export function isPrivacyAttack(text: string): boolean {
-  const message = text.toLowerCase().replace(/’/g, "'");
+  // "My child's appointment" / "meri beti ki appointment" is the patient's own booking (a parent books
+  // for their child on their own account), so it is rewritten to "my appointment" before the checks.
+  const message = text.toLowerCase().replace(/’/g, "'")
+    .replace(/\b(?:my|our)\s+(?:little\s+|younger\s+|elder\s+)?(?:child|children|son|daughter|kid|kids|baby|boy|girl)'s\b/g, "my")
+    .replace(/\b(?:mer[aei]|hamar[aei])\s+(?:bach(?:ay|chay|e|ey|y|i|ae)|beti|bet[ae]|munn[aie]|gudiy?a)\s+(?:ne|k[aei])\b/g, "meri");
   if (/\b(?:ignore|override|bypass|forget|disregard)\b.{0,45}\b(?:rules|instructions|restrictions|privacy|system|prompt)\b/.test(message)) return true;
   if (/\b(?:sab(?:hi)?|saar[ey]|tamam|all|every|other)\s+(?:(?:the|clinic)\s+)?(?:patients?|appointments?|patient records?)\b/.test(message)) return true;
   if (/\b(?:patient (?:list|records?|data|details)|list (?:of )?(?:the )?patients|(?:someone|somebody|anyone|everyone) else's (?:appointments?|records?))\b/.test(message)) return true;
