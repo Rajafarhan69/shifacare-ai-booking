@@ -16,6 +16,8 @@ export async function POST(req: Request) {
       return Response.json(await pickOfferedSlot(u, { date: String(body.slot.date), time: String(body.slot.time) }, emit));
     }
     const pendingId = Number(body.pendingId);
+    // A malformed request is the client's mistake: say so plainly instead of a server error.
+    if (!Number.isInteger(pendingId) || pendingId <= 0) return Response.json({ error: "Nothing to confirm." }, { status: 400 });
     const decision = body.decision === "confirm" ? "confirm" : "cancel";
     await saveChatMessage(u.id, { role: "user", content: decision === "confirm" ? "Confirm" : "Cancel" });
     return Response.json(await applyDecision(u, pendingId, decision, "en", emit));
