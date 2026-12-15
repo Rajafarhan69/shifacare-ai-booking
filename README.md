@@ -8,9 +8,10 @@
 | Musab Shehbaz | Clinic backend (database, booking rules, engine), AI understanding layer, tests, judge smoke test |
 
 - **Live:** https://shifacare-ai-booking.vercel.app
-- **Video:** TODO
+- **Video:** https://www.loom.com/share/06a444ac86a2467eb66e38de64644d83
+- **Pitch deck:** [docs/ShifaCare_Pitch_Deck.pptx](docs/ShifaCare_Pitch_Deck.pptx)
 
-Patients book, move and cancel doctor appointments by chatting in English or Roman Urdu, for example *"parson busy hoon, Friday kar do"*. Reception sees every booking and a log of all changes.
+Patients book, move and cancel doctor appointments by chatting in English, Roman Urdu or Urdu, typed or spoken, for example *"parson busy hoon, Friday kar do"*. Sehat, the clinic's helper, checks the real timetable and changes nothing until the patient presses **Confirm**. Reception sees every booking, a log of all changes and live insights.
 
 ---
 
@@ -22,7 +23,9 @@ Patients book, move and cancel doctor appointments by chatting in English or Rom
 | Database | **Neon Postgres** in production (`postgres` package). **PGlite** (Postgres compiled to WASM) locally and in tests, so no database install is needed |
 | AI | **Gemini Flash-Lite** first, with a **$5 spend cap** → **OpenRouter** (free model) → **Groq** → **offline parser**. Every call has an 8 s timeout, so the chat keeps working with no keys or no internet |
 | Auth | Signed session cookie (`jose`), bcrypt password hashes (`bcryptjs`) |
-| Tests | **vitest**: 137 unit tests, plus a judge-style smoke test (38 checks) and a 94-scenario test against the running app |
+| Voice | Speech-to-text with **Groq Whisper**; read-aloud with **Microsoft neural voices** (Urdu: Uzma) via `msedge-tts`, Google voice as fallback |
+| Design | Satoshi font, forest + mint palette, 3D mascot **Sehat** whose face follows the chat (SVG, no images) |
+| Tests | **vitest**: 268 unit tests, plus a judge-style smoke test (38 checks) and a 94-scenario test against the running app |
 
 ---
 
@@ -80,6 +83,12 @@ The patient sees live status lines while this runs, such as *"Checking Dr. Nadia
 | Emergencies | Chest pain, breathing trouble, heavy bleeding and similar (English and Roman Urdu) get an immediate "call 1122" answer and no booking | `lib/ai/guards.ts` |
 | Reception view | All appointments with doctor and date filters, the change log (booked / rescheduled / cancelled, old → new slot, by whom) and a demo reset | `/reception` |
 | Doctor view (bonus) | Each doctor sees only their own appointment list | `/reception` with a doctor login |
+| Waitlist (bonus) | When a day is full or a requested slot is taken, Sehat offers the waitlist. When the slot frees up, the first patient waiting gets a notice in their chat with a one-tap "Book it" | `lib/clinic/waitlist.ts`, `/api/notices` |
+| Running late (bonus) | Reception marks a doctor +15 or +30 min late; patients booked today see it in their chat | `/api/reception/delay`, `/api/clinic/today` |
+| Reception insights (bonus) | Bookings per doctor, busiest times, cancellations today, waitlist size | `/api/reception/insights` |
+| Voice and Urdu (bonus) | Mic input, Listen button on every reply, Urdu-script mode (اردو) with Nastaliq font | `lib/voice/`, `components/Voice.tsx` |
+| Keep the slip (bonus) | Add the visit to a calendar (.ics with a 1-hour reminder) or share it on WhatsApp | `components/Slip.tsx` |
+| Doctor suggestion (bonus) | "My child has a fever" → Sehat suggests the paediatrician, with her free slots | orchestrator `suggest_doctor` |
 | Never breaks during the demo | AI fallback chain ending in an offline parser, with an 8 s timeout per call and friendly error messages | `lib/ai/llm.ts`, `lib/ai/offline.ts` |
 
 ### Clinic timetable (seeded)
@@ -143,20 +152,25 @@ Only the names are listed here. Real values go in `.env.local` (gitignored) and 
 | `GROQ_API_KEY` | Third AI provider |
 | `AI_SPEND_CAP_USD` | Gemini spend cap in USD (default `5`) |
 
+`GROQ_API_KEY` is also used for voice input (Whisper). Without it the mic shows a friendly error and typing still works.
+
 ---
 
 ## Project layout
 
 ```
-app/              pages (/, /patient, /reception) and API routes (login, chat, confirm, appointments, reception/*)
+app/              pages (/, /login, /patient, /reception, /doctors, /how-it-works, /privacy) and API routes
+                  (login, chat, confirm, appointments, reception/*, notices, clinic/today, transcribe, speak)
 components/       shared UI
 lib/auth/         signed session cookie and role checks
 lib/chat/         orchestrator: joins AI understanding to the booking engine; confirmation cards
 lib/ai/           guards, date parser, LLM chain with spend cap, offline parser, interpret()
-lib/clinic/       doctors, slot rules, database layer, booking engine
-tests/            vitest unit tests (tests/ai, tests/clinic)
+lib/clinic/       doctors, slot rules, database layer, booking engine, waitlist, today/delays/insights
+lib/voice/        speech-to-text (Whisper) and text-to-speech (neural voices, Google fallback)
+tests/            vitest unit tests (tests/ai, tests/clinic, tests/chat, tests/voice)
 scripts/smoke/    judge.mjs + scenarios.mjs: end-to-end checks against a running app
 docs/CONTRACT.md  the interface the three parts were built against
+docs/ShifaCare_Pitch_Deck.pptx  pitch deck
 ```
 
 ---
@@ -168,7 +182,7 @@ docs/CONTRACT.md  the interface the three parts were built against
 - **The offline parser covers common wording only.** Without any AI key it understands typical English and Roman Urdu requests, but unusual phrasing may get a clarifying question instead of a booking.
 - **Some replies are always in English.** Answers to button clicks (Confirm, Cancel, picking an offered slot) are in English even when the chat is in Roman Urdu. Typed replies follow the patient's language.
 - **Reception can only view and reset.** Reception cannot create or edit bookings for walk-in patients, and changes made by reception are not logged as "by reception" because reception makes none.
-- **No notifications or account management.** There are no SMS or email reminders, no sign-up and no password reset. Only the 8 demo accounts exist.
+- **No outside notifications or account management.** Waitlist notices appear inside the chat only; there are no SMS or email reminders, no sign-up and no password reset. Only the 8 demo accounts exist.
 - **No rate limiting** on login or chat.
 - **`SESSION_SECRET` has a built-in fallback** so the demo can't break if it's missing. A real deployment must set it.
 - **Local PGlite is single-process.** Use `DATABASE_URL` (Neon) for anything beyond one local dev server.
