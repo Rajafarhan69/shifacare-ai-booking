@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Mascot } from "@/components/Brand";
 import { TopBar } from "@/components/TopBar";
+import { ReceptionInsights } from "@/components/ReceptionInsights";
 import type { Appointment, ChangeLogEntry, User } from "@/lib/types";
 
 const DOCTORS = [
@@ -114,6 +115,8 @@ export default function ReceptionPage() {
             {isReception && <button className="btn danger" onClick={() => setAskReset(true)}>Reset demo data</button>}
           </div>
         </section>
+
+        {isReception && <ReceptionInsights refreshKey={log.length} />}
 
         <div className={isReception ? "rec-grid" : ""}>
           <section className="glass tbl-wrap" aria-label="Appointments table">

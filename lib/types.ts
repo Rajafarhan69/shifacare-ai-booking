@@ -82,6 +82,8 @@ export type Intent =
   | { kind: "cancel"; appointmentId?: number }
   | { kind: "list_my_appointments" }
   | { kind: "availability"; doctorId?: DoctorId; date?: string }
+  | { kind: "suggest_doctor"; doctorId: DoctorId; reason: string } // "which doctor for my son's fever?"
+  | { kind: "waitlist"; doctorId?: DoctorId; date?: string; time?: string } // "tell me if 11:00 frees up"
   | { kind: "confirm" }                         // "yes", "haan", "theek hai"
   | { kind: "decline" }                         // "no", "nahi", "leave it"
   | { kind: "pick_slot"; date?: string; time: string } // "11:30 is fine" after we offered slots

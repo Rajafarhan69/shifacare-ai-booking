@@ -216,3 +216,26 @@ table.tbl{width:100%;border-collapse:separate;border-spacing:0 6px;min-width:620
 .slip-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .slip-acts button,.slip-acts a{border:1px solid var(--line);background:var(--mist);border-radius:99px;padding:6px 12px;font-size:12px;font-weight:800;color:var(--deep)}
 .slip-acts button:hover,.slip-acts a:hover{box-shadow:0 0 0 3px rgba(52,220,199,.25)}
+
+/* reception insights */
+.insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:22px;padding:20px 22px}
+.ins-block .eyebrow{margin-bottom:10px}
+.bar-row{display:grid;grid-template-columns:84px 1fr 28px;gap:10px;align-items:center;margin:8px 0;font-weight:700;font-size:14px}
+.bar-row i{display:block;height:12px;border-radius:99px;background:linear-gradient(90deg,var(--sea),var(--aqua));min-width:4px;transition:width .6s var(--ease)}
+.bar-row b{color:var(--deep);text-align:right}
+.hours{display:flex;gap:4px;align-items:flex-end;height:110px}
+.hcol{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px}
+.hcol i{display:block;width:100%;max-width:22px;border-radius:6px 6px 2px 2px;background:var(--sea);min-height:3px;transition:height .6s var(--ease)}
+.hcol span{font-size:10px;font-weight:700;color:var(--ink3);writing-mode:vertical-rl;transform:rotate(180deg)}
+.ins-block.nums{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.late-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.late-row b{min-width:84px;color:var(--deep);font-size:14px}
+.late-row button{border:1px solid var(--line);background:#fff;border-radius:99px;padding:5px 11px;font-weight:800;font-size:12px;color:var(--teal)}
+.late-row button.on{background:var(--deep);color:var(--mist);border-color:var(--deep)}
+
+/* Urdu-script mode */
+.lang-toggle{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 14px;font-weight:800;color:var(--deep);font-family:'Noto Nastaliq Urdu',var(--body)}
+.lang-toggle.on{font-family:var(--body);background:var(--deep);color:var(--mist)}
+.nastaliq,.chat.urdu .chips button,.chat.urdu .composer textarea,.chat.urdu .hint{font-family:'Noto Nastaliq Urdu',var(--body);line-height:2}
+.chat.urdu .composer textarea,.chat.urdu .chips,.chat.urdu .hint{direction:rtl}
+.chat.urdu .msg{font-family:'Noto Nastaliq Urdu',var(--body),sans-serif}

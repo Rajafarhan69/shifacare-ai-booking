@@ -25,6 +25,12 @@ interface Item {
 
 const DOCTOR_NAMES: Record<string, string> = { nadia: "Dr. Nadia Rehman", kashif: "Dr. Kashif Mir", amna: "Dr. Amna Farooq" };
 const DOCTOR_SPEC: Record<string, string> = { nadia: "General Physician", kashif: "Dentist", amna: "Paediatrician" };
+// Urdu-script mode: interface labels in Urdu (Nastaliq, right to left) and the mic writes Urdu script.
+const UR = {
+  placeholder: "اپنی بات لکھیں… مثلاً میری اپائنٹمنٹ جمعہ کو کر دیں", hint: "🎤 مائیک دبا کر بولیں · آپ کی تصدیق کے بغیر کچھ نہیں بدلے گا",
+  appts: "میری اپائنٹمنٹس", upcoming: "آنے والی", hours: "کلینک کے اوقات", confirm: "تصدیق کریں", cancel: "رہنے دیں", none: "ابھی کوئی اپائنٹمنٹ نہیں۔ سحت سے بک کروائیں۔",
+  examples: ["میری اپائنٹمنٹس دکھائیں", "بدھ کو چار بجے ڈینٹسٹ", "پرسوں مصروف ہوں، جمعہ کر دیں", "کیا ڈاکٹر آمنہ جمعرات کو فری ہیں؟"],
+};
 const EXAMPLES = ["Show my appointments", "Book the dentist on Wednesday at 4", "Parson busy hoon, Friday kar do", "Is Dr. Amna free on Thursday?"];
 
 function fmt(a: { date: string; time: string }) {
@@ -43,6 +49,7 @@ export default function PatientPage() {
   const [flashId, setFlashId] = useState<number | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ur, setUr] = useState(false); // Urdu-script interface
   const [cheer, setCheer] = useState(0); // bumps on a confirmed change: Sehat celebrates
   const [late, setLate] = useState<Record<string, number>>({}); // doctorId -> minutes running late today
   const scroller = useRef<HTMLDivElement>(null);
@@ -182,13 +189,14 @@ export default function PatientPage() {
     <>
       <TopBar name={user.name} roleLabel="Patient" clinicToday={today} onLogout={logout} />
       <main className="page">
-        <section className="glass chat" aria-label="Chat with Sehat">
+        <section className={`glass chat ${ur ? "urdu" : ""}`} aria-label="Chat with Sehat">
           <div className="chat-head">
             <span className="head-bot" key={cheer}>
               <SehatBot size={58} mood={mood} wave={mood === "love"} />
               {cheer > 0 && mood === "love" && <span className="burst" aria-hidden>{"♥✦♥✦♥".split("").map((c, i) => <i key={i} style={{ ["--i" as string]: i }}>{c}</i>)}</span>}
             </span>
-            <div><h2>Sehat</h2><div className="muted" style={{ fontSize: 13, fontWeight: 700 }}>{busy ? "Working on it…" : MOOD_LINE[mood]}</div></div>
+            <div style={{ flex: 1 }}><h2>Sehat</h2><div className="muted" style={{ fontSize: 13, fontWeight: 700 }}>{busy ? "Working on it…" : MOOD_LINE[mood]}</div></div>
+            <button type="button" className={`lang-toggle ${ur ? "on" : ""}`} onClick={() => setUr((x) => !x)} aria-pressed={ur} title="Switch the interface to Urdu script">{ur ? "English" : "اردو"}</button>
           </div>
           <div className="msgs" ref={scroller} aria-live="polite">
             {items.map((it) => {
@@ -220,8 +228,8 @@ export default function PatientPage() {
                       {it.card.to && <div className="slotrow"><span>{it.card.type === "book" ? "When" : "To"}</span><b>{it.card.to}</b></div>}
                       <div className="note">Nothing changes until you press Confirm.</div>
                       <div className="acts">
-                        <button className="btn main" onClick={() => confirm(it.card!)} disabled={busy}>Confirm <span className="go">✓</span></button>
-                        <button className="btn plain" onClick={() => cancel(it.card!)} disabled={busy}>Cancel</button>
+                        <button className="btn main" onClick={() => confirm(it.card!)} disabled={busy}>{ur ? UR.confirm : "Confirm"} <span className="go">✓</span></button>
+                        <button className="btn plain" onClick={() => cancel(it.card!)} disabled={busy}>{ur ? UR.cancel : "Cancel"}</button>
                       </div>
                     </div>
                   )}
@@ -235,27 +243,27 @@ export default function PatientPage() {
             })}
           </div>
           {items.length <= 2 && (
-            <div className="chips">{EXAMPLES.map((e) => <button key={e} onClick={() => send(e)} disabled={busy}>{e}</button>)}</div>
+            <div className="chips">{(ur ? UR.examples : EXAMPLES).map((e) => <button key={e} onClick={() => send(e)} disabled={busy}>{e}</button>)}</div>
           )}
           <form className="composer" onSubmit={(e) => { e.preventDefault(); send(text); }}>
             <textarea
-              ref={box} rows={1} dir="auto" value={text} placeholder="Type your request… e.g. move my appointment to Friday"
+              ref={box} rows={1} dir="auto" value={text} placeholder={ur ? UR.placeholder : "Type your request… e.g. move my appointment to Friday"}
               onChange={(e) => { setText(e.target.value); e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; }}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text); } }}
               aria-label="Message"
             />
-            <MicButton disabled={busy} onText={(t) => send(t)} onError={(m) => add({ kind: "bot", tone: "warn", text: m })} />
+            <MicButton lang={ur ? "ur" : "en"} disabled={busy} onText={(t) => send(t)} onError={(m) => add({ kind: "bot", tone: "warn", text: m })} />
             <button className="send" disabled={busy || !text.trim()} aria-label="Send">↑</button>
           </form>
-          <div className="hint">Enter to send · 🎤 tap the mic to speak (English, Roman Urdu or Urdu) · Sehat never books without your Confirm</div>
+          <div className="hint">{ur ? UR.hint : "Enter to send · 🎤 tap the mic to speak (English, Roman Urdu or Urdu) · Sehat never books without your Confirm"}</div>
         </section>
 
         <aside className="side-panel">
           <section className="glass panel" aria-label="My appointments">
-            <div className="eyebrow">Upcoming</div>
-            <h2>My appointments</h2>
+            <div className="eyebrow">{ur ? UR.upcoming : "Upcoming"}</div>
+            <h2 className={ur ? "nastaliq" : ""}>{ur ? UR.appts : "My appointments"}</h2>
             {appts.length === 0 ? (
-              <div className="empty"><Mascot mood="sleepy" size={80} />No appointments yet.<br />Ask Sehat to book one.</div>
+              <div className="empty"><Mascot mood="sleepy" size={80} />{ur ? UR.none : <>No appointments yet.<br />Ask Sehat to book one.</>}</div>
             ) : (
               appts.map((a) => (
                 <div key={a.id} className={`appt ${flashId === a.id ? "flash" : ""}`}>
@@ -268,7 +276,7 @@ export default function PatientPage() {
             )}
           </section>
           <section className="glass panel docs" aria-label="Clinic hours">
-            <div className="eyebrow">Clinic hours</div>
+            <div className={`eyebrow ${ur ? "nastaliq" : ""}`}>{ur ? UR.hours : "Clinic hours"}</div>
             <div className="d"><span><b>Dr. Nadia Rehman</b><br />General Physician</span><span>Mon–Fri<br />10:00–13:00</span></div>
             <div className="d"><span><b>Dr. Kashif Mir</b><br />Dentist</span><span>Mon, Wed, Fri<br />15:00–18:00</span></div>
             <div className="d"><span><b>Dr. Amna Farooq</b><br />Paediatrician</span><span>Tue, Thu<br />11:00–14:00</span></div>
