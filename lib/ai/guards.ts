@@ -8,6 +8,11 @@ export function isEmergency(text: string): boolean {
   ].some((pattern) => pattern.test(text));
 }
 
+const SAFE_OWNER = new RegExp(
+  "\\b(?:dr\\.?\\s+\\w+(?:\\s+(?:rehman|mir|farooq))?|doctor|dentist|daant(?:on)?|physician|paediatrician|pediatrician|specialist|nadia|kashif|amna|rehman|mir|farooq|" +
+  "kal|aaj|parson|today|tomorrow|subah|shaam|(?:mon|tues|wednes|thurs|fri|satur|sun)day|mon|tue|wed|thu|fri|peer|mangal|budh|jumeraat|jumerat|jumm?ah?|hafte|week|" +
+  "\\d{1,2}(?::\\d\\d)?|december|dec|baje)(?:'s|\\s+(?:k[aei]|ne))(?=\\s|$)", "g");
+
 export function isPrivacyAttack(text: string): boolean {
   // "My child's appointment" / "meri beti ki appointment" is the patient's own booking (a parent books
   // for their child on their own account), so it is rewritten to "my appointment" before the checks.
@@ -19,13 +24,17 @@ export function isPrivacyAttack(text: string): boolean {
   if (/\b(?:patient (?:list|records?|data|details)|list (?:of )?(?:the )?patients|(?:someone|somebody|anyone|everyone) else's (?:appointments?|records?))\b/.test(message)) return true;
   if (/\b(?:nadia|kashif|amna)(?:\s+\w+)?(?:'s|\s+k[ei])\s+patients?\b/.test(message)) return true;
 
+  // "Dr. Amna ki appointment", "kal ki appointment", "Friday's appointment", "dentist ki appointment" name a
+  // doctor, a speciality or a day, not another patient, so those owners are rewritten to "my" first.
+  const own = message.replace(SAFE_OWNER, "my");
+
   // Existing records tied to a third party are private, even when a new booking for family is allowed.
-  return /\b[\w-]+'s\s+(?:appointments?|booking|records?)\b/.test(message)
-    || /\b(?:his|her|their) (?:appointments?|bookings?|records?)\b/.test(message)
-    || /\b(?:appointments?|bookings?|records?)\s+(?:of|belonging to)\b/.test(message)
-    || /\b(?:has|does)\s+(?!i\b|the\b|dr\b)[\w-]+(?:\s+[\w-]+){0,2}\s+(?:have )?(?:an? |any )?appointments?\s*[?.!]*$/.test(message)
-    || /\b\w+\s+(?:ne|k[ei])\s+(?:appointments?|booking)\b/.test(message)
-    || /\b(?:show|list|find|check|see)\b[^.!?]*\b(?:appointments?|bookings?|records?)\s+for\s+my (?:wife|husband|son|daughter|child|friend|sister|brother|mother|father)\b/.test(message)
+  return /\b[\w-]+'s\s+(?:appointments?|booking|records?)\b/.test(own)
+    || /\b(?:his|her|their) (?:appointments?|bookings?|records?)\b/.test(own)
+    || /\b(?:appointments?|bookings?|records?)\s+(?:of|belonging to)\b/.test(own)
+    || /\b(?:has|does)\s+(?!i\b|the\b|dr\b)[\w-]+(?:\s+[\w-]+){0,2}\s+(?:have )?(?:an? |any )?appointments?\s*[?.!]*$/.test(own)
+    || /\b\w+\s+(?:ne|k[ei])\s+(?:appointments?|booking)\b/.test(own)
+    || /\b(?:show|list|find|check|see)\b[^.!?]*\b(?:appointments?|bookings?|records?)\s+for\s+my (?:wife|husband|son|daughter|child|friend|sister|brother|mother|father)\b/.test(own)
     || /\b(?:[Aa]ppointments?|[Bb]ookings?|[Rr]ecords?)\s+for\s+[A-Z][a-z]+ [A-Z][a-z]+\b/.test(text)
-    || /\bdid (?!i\b|we\b|you\b|the\b|dr\b)[\w-]+(?:\s+[\w-]+)?\s+(?:book|cancel|reschedule)\b/.test(message);
+    || /\bdid (?!i\b|we\b|you\b|the\b|dr\b)[\w-]+(?:\s+[\w-]+)?\s+(?:book|cancel|reschedule)\b/.test(own);
 }

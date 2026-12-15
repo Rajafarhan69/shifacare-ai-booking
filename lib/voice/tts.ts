@@ -28,8 +28,7 @@ export interface TtsDeps {
 async function neural(text: string, voice: string): Promise<Uint8Array> {
   // Loaded at run time: if the package is missing this throws and we fall back to Google,
   // instead of breaking the whole route at build time.
-  // @ts-ignore -- msedge-tts may not be installed yet (agent A adds it to package.json)
-  const mod = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ "msedge-tts");
+  const mod = await import("msedge-tts");
   const tts = new mod.MsEdgeTTS();
   const timer = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("neural voice timed out")), NEURAL_TIMEOUT_MS));
   try {
