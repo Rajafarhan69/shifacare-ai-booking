@@ -1,5 +1,3 @@
-# Parhai Buddy · Infinity Hack '26
+# ShifaCare AI Booking Assistant · Team Parhai Buddy
 
-Team **Parhai Buddy**: Raja Farhan, Musab Shehbaz.
-
-Problem statement: to be announced at the start of the hackathon. This README is filled in during the build.
+Infinity Hack '26. Team: Raja Farhan, Musab Shehbaz. Full README is written during the build.

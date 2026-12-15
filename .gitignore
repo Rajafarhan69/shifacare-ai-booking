@@ -10,3 +10,8 @@ node_modules/
 private/
 *submission/
 .claude/settings.local.json
+.next/
+next-env.d.ts
+.vercel
+coverage/
+tsconfig.tsbuildinfo
