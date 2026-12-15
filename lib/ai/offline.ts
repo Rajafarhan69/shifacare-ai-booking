@@ -1,0 +1,122 @@
+import type { Appointment, Doctor, DoctorId, Intent, InterpretInput, InterpretResult } from "../types";
+import { findDate, findTime } from "./dates";
+
+export const sameTime = /\b(?:same time|usi (?:waqt|time)|wahi (?:waqt|time)|same waqt)\b/i;
+const reschedule = /\b(?:re[ -]?schedule|move|change|shift|switch|postpone|push back|badal(?:\s+do|na)?)\b/i;
+const cancel = /\b(?:cancel|cancellation|mansookh|radd)\b/i;
+const booking = /\b(?:book|schedule|reserve|appointment|visit|milna|dikhana)\b/i;
+const available = /\b(?:availab\w*|openings?|free slots?|slots?|when can i|kab|khali|khaali)\b/i;
+
+export function detectLanguage(text: string): InterpretResult["lang"] {
+  return /\b(?:aaj|kal|parso[n]?|budh|jumera?t|jumma|juma|hafta|itwar|agle|agli|pir|mangal|baj[ey]|saarh\w*|haan|han|nahi|nahin|nai|theek|rehne|hoon|hai[n]?|mera|meri|mere|mujhe|chahiye|saans|seene|dard|dikhao|sab|kar do|kar den|salam|salaam|shukriya)\b/i.test(text)
+    ? "roman_ur"
+    : "en";
+}
+
+export function isDoctorId(value: unknown): value is DoctorId {
+  return value === "nadia" || value === "kashif" || value === "amna";
+}
+
+function doctorIn(text: string, doctors: Doctor[]): DoctorId | undefined {
+  const words = text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const matches = doctors.filter((doctor) => isDoctorId(doctor.id)
+    && [doctor.id, doctor.name, doctor.shortName, doctor.speciality, ...doctor.keywords].some((keyword) => {
+      const phrase = keyword.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      return phrase && ` ${words} `.includes(` ${phrase} `);
+    }));
+  return matches.length === 1 ? matches[0].id : undefined;
+}
+
+function appointmentIn(input: InterpretInput, reference: string, includeSlot = true): Appointment | undefined {
+  if (input.myAppointments.length === 1) return input.myAppointments[0];
+  const doctorId = doctorIn(reference, input.doctors);
+  const date = includeSlot ? findDate(reference, input.today) : null;
+  const time = includeSlot ? findTime(reference) : null;
+  const id = /\b(?:appointment\s*(?:#|id\s+)|#)(\d+)\b/i.exec(reference)?.[1];
+  if (!doctorId && !date && !time && !id) return undefined;
+  const matches = input.myAppointments.filter((appointment) => (!doctorId || appointment.doctorId === doctorId)
+    && (!date || appointment.date === date)
+    && (!time || appointment.time === time)
+    && (!id || appointment.id === Number(id)));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function directReply(message: string): Intent | undefined {
+  const text = message.trim().replace(/[.!?]+$/, "").trim();
+  if (/^(?:yes|yeah|yep|haan|han|ok(?:ay)?|theek hai|confirm)(?:[, ]+(?:please|thanks|kar (?:do|den)))?$/i.test(text)) return { kind: "confirm" };
+  if (/^(?:no|nope|nahi|nahin|nai|leave it|rehne do)(?:[, ]+(?:please|thanks))?$/i.test(text)) return { kind: "decline" };
+}
+
+export function slotReply(input: InterpretInput, date?: string, time?: string): Intent | undefined {
+  if (!input.lastOffer?.length || (!date && !time)) return undefined;
+  const matches = input.lastOffer.filter((slot) => (!date || slot.date === date) && (!time || slot.time === time));
+  if (matches.length === 1) return { kind: "pick_slot", ...matches[0] };
+  if (time && (date || matches.length === 0)) return { kind: "pick_slot", date, time };
+  const urdu = detectLanguage(input.message) === "roman_ur";
+  const question = time
+    ? (urdu ? "Kis din ka slot chahiye?" : "Which date would you like?")
+    : (urdu ? "Kis waqt ka slot chahiye?" : "What time would you like on that date?");
+  return { kind: "unclear", question };
+}
+
+export function offeredSlotReply(input: InterpretInput): Intent | undefined {
+  const text = input.message.trim();
+  if (!input.lastOffer?.length || booking.test(text) || cancel.test(text) || reschedule.test(text)
+    || available.test(text) || sameTime.test(text) || doctorIn(text, input.doctors)
+    || /^(?:to|instead)\s|\bkar (?:do|den)\b/i.test(text)) return undefined;
+  return slotReply(input, findDate(text, input.today) ?? undefined, findTime(text) ?? undefined);
+}
+
+export function parseOffline(input: InterpretInput): Intent {
+  const text = input.message.trim();
+  const date = findDate(text, input.today) ?? undefined;
+  const time = findTime(text) ?? undefined;
+  const doctorId = doctorIn(text, input.doctors);
+  const latest = input.history.at(-1);
+  const prior = latest?.role === "assistant" && latest.content.includes("?")
+    ? input.history.findLast((message) => message.role === "user")?.content ?? ""
+    : "";
+  const reply = directReply(text);
+  if (reply) return reply;
+
+  if (cancel.test(text) || (cancel.test(prior) && Boolean(doctorId || date || time || /\b(?:appointment\s*#|#)\d+\b/.test(text)))) {
+    return { kind: "cancel", appointmentId: appointmentIn(input, text)?.id };
+  }
+  const changeInUrdu = input.myAppointments.length > 0 && date && /\bkar (?:do|den)\b/i.test(text)
+    && !/\b(?:book|new|naya|nayi)\b/i.test(text);
+  const replacement = reschedule.test(text) || sameTime.test(text) || changeInUrdu
+    || /^to\s+/i.test(text) || (reschedule.test(prior) && Boolean(date || time));
+  if (replacement) {
+    const insteadOf = /\binstead of\b/i.exec(text);
+    const separator = /,|\bto\b/i.exec(text);
+    const before = separator ? text.slice(0, separator.index) : text;
+    const after = separator ? text.slice(separator.index + separator[0].length) : text;
+    const reference = insteadOf ? text.slice(insteadOf.index + insteadOf[0].length) : before;
+    const destination = insteadOf ? text.slice(0, insteadOf.index) : after;
+    const appointment = appointmentIn(input, reference, Boolean(separator || insteadOf));
+    return {
+      kind: "reschedule",
+      appointmentId: appointment?.id,
+      date: findDate(destination, input.today) ?? undefined,
+      time: sameTime.test(text) ? appointment?.time ?? "same" : findTime(destination) ?? undefined,
+    };
+  }
+  if (/\b(?:my|meri?|mere|apn[aeiy])\s+appointments?\b/i.test(text) && !/\b(?:book|schedule|reserve|new)\b/i.test(text)) {
+    return { kind: "list_my_appointments" };
+  }
+  if (available.test(text)) return { kind: "availability", doctorId, date };
+  const slot = offeredSlotReply(input);
+  if (slot) return slot;
+  if (booking.test(text) || doctorId || date || time) {
+    const reason = /\bfor\s+(?:my\s+)?((?:child|son|daughter)\b.*)$/i.exec(text)?.[1];
+    return { kind: "book", doctorId: doctorId ?? doctorIn(prior, input.doctors), date, time, reason };
+  }
+
+  const urdu = detectLanguage(text) === "roman_ur";
+  if (/^(?:hi|hello|hey|(?:assalam[ -]?[uo][ -]?)?alaikum|salaam|salam|thanks|thank you|shukriya)[.! ]*$/i.test(text)) {
+    return { kind: "smalltalk", reply: urdu ? "Main appointment mein aap ki madad kar sakti hoon." : "I can help with your clinic appointments." };
+  }
+  return { kind: "unclear", question: urdu
+    ? "Aap appointment book, reschedule ya cancel karna chahte hain?"
+    : "Would you like to book, reschedule, or cancel an appointment?" };
+}
