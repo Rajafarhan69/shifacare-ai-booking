@@ -1,9 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // PGlite ships WASM files; keep it out of the bundler so it loads at runtime (local dev / no DATABASE_URL).
+  serverExternalPackages: ["@electric-sql/pglite"],
 };
 
 export default nextConfig;
