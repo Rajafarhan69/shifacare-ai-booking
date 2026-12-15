@@ -22,7 +22,8 @@ function gemini(apiKey: string): ProviderClient {
     source: "gemini",
     async json(system, user) {
       if (geminiSpendUsd >= AI_SPEND_CAP_USD) throw new Error("Gemini spend cap reached");
-      const client = new GoogleGenAI({ apiKey, httpOptions: { timeout: timeoutMs, retryOptions: { attempts: 1 } } });
+      // No server-side deadline: Gemini rejects deadlines under 10 s. Our own 8 s abort below still applies.
+      const client = new GoogleGenAI({ apiKey, httpOptions: { retryOptions: { attempts: 1 } } });
       const response = await client.models.generateContent({
         model: geminiModel,
         contents: user,
