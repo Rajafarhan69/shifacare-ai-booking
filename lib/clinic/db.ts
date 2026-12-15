@@ -61,6 +61,16 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS pending_actions (
      id SERIAL PRIMARY KEY, patient_id INTEGER NOT NULL, action TEXT NOT NULL,
      status TEXT NOT NULL DEFAULT 'OPEN')`,
+  // Waitlist: time NULL means "any time that day". offered_time is the slot that opened up for them.
+  `CREATE TABLE IF NOT EXISTS waitlist (
+     id SERIAL PRIMARY KEY, patient_id INTEGER NOT NULL REFERENCES users(id), doctor_id TEXT NOT NULL,
+     date TEXT NOT NULL, time TEXT, offered_time TEXT,
+     status TEXT NOT NULL DEFAULT 'WAITING', created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+  // "Shall I put you on the waitlist?" asked in the last reply, so a typed "yes" can answer it.
+  `CREATE TABLE IF NOT EXISTS waitlist_ask (
+     patient_id INTEGER PRIMARY KEY, doctor_id TEXT NOT NULL, date TEXT NOT NULL, time TEXT)`,
+  `CREATE TABLE IF NOT EXISTS doctor_delay (
+     doctor_id TEXT NOT NULL, date TEXT NOT NULL, minutes INTEGER NOT NULL, PRIMARY KEY (doctor_id, date))`,
 ];
 
 const PATIENTS = [

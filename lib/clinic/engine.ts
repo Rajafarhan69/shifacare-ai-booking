@@ -8,6 +8,7 @@ import type {
 import { query, seedAppointments, transaction, type Query } from "./db";
 import { getDoctor } from "./doctors";
 import { addDays, allSlotsFor, checkSlotRules, formatSlot, toMinutes } from "./rules";
+import { closeWaitlistFor, offerFreedSlot } from "./waitlist";
 
 const rulesNow = (doctorId: DoctorId, slot: Slot) => checkSlotRules(doctorId, slot, CLINIC_TODAY, CLINIC_NOW_TIME);
 
@@ -188,6 +189,7 @@ async function applyAction(q: Query, patientId: number, action: PendingAction): 
       `INSERT INTO appointments (doctor_id, patient_id, date, time, reason) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
       [action.doctorId, patientId, action.slot.date, action.slot.time, action.reason ?? null]);
     await logChange(q, id, "BOOKED", null, action.slot, action.doctorId, patientId);
+    await closeWaitlistFor(q, patientId, action.doctorId, action.slot.date); // they got a slot that day
     return done(q, id, `Booked: ${getDoctor(action.doctorId).name}, ${formatSlot(action.slot)}.`);
   }
 
@@ -204,6 +206,7 @@ async function applyAction(q: Query, patientId: number, action: PendingAction): 
   if (action.type === "cancel") {
     await q(`UPDATE appointments SET status='CANCELLED' WHERE id=$1`, [current.id]);
     await logChange(q, current.id, "CANCELLED", shown, null, current.doctor_id, patientId);
+    await offerFreedSlot(q, current.doctor_id, shown, patientId); // first patient on the waitlist hears about it
     return done(q, current.id, `Cancelled your appointment with ${name} on ${formatSlot(shown)}.`);
   }
 
@@ -214,6 +217,8 @@ async function applyAction(q: Query, patientId: number, action: PendingAction): 
   // If the new doctor's slot is taken, the unique index throws 23505 and everything rolls back.
   await q(`UPDATE appointments SET doctor_id=$1, date=$2, time=$3 WHERE id=$4`, [target, action.to.date, action.to.time, current.id]);
   await logChange(q, current.id, "RESCHEDULED", shown, action.to, target, patientId);
+  await offerFreedSlot(q, current.doctor_id, shown, patientId); // the old slot is free now
+  await closeWaitlistFor(q, patientId, target, action.to.date);
   if (target !== current.doctor_id)
     return done(q, current.id, `Moved your appointment from ${name}, ${formatSlot(shown)}, to ${getDoctor(target).name}, ${formatSlot(action.to)}.`);
   return done(q, current.id, `Moved your appointment with ${name} from ${formatSlot(shown)} to ${formatSlot(action.to)}.`);
@@ -253,7 +258,9 @@ export async function getChatHistory(patientId: number, limit = 20): Promise<Cha
 
 export async function resetDemoData(): Promise<void> {
   await transaction(async (q) => {
-    for (const table of ["pending_actions", "chat_messages", "change_log", "appointments"]) {
+    // Fixed table names, not user input. Waitlist, its open question and running-late notices go too.
+    const tables = ["pending_actions", "chat_messages", "change_log", "waitlist", "waitlist_ask", "doctor_delay", "appointments"];
+    for (const table of tables) {
       await q(`DELETE FROM ${table}`); // fixed table names, not user input
     }
     await seedAppointments(q);

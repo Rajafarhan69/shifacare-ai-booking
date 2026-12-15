@@ -7,6 +7,7 @@ import { interpret, parseOffline } from "@/lib/ai";
 import {
   DOCTORS, getDoctor, checkSlot, getAvailableSlots, nearestFreeSlots, nextWorkingDays,
   getMyAppointments, getChatHistory, saveChatMessage, createPending, getOpenPending,
+  joinWaitlist, setWaitlistAsk, takeWaitlistAsk,
   confirmPending, declinePending, formatSlot, formatSlotShort,
 } from "@/lib/clinic";
 import { CLINIC_TODAY } from "@/lib/config";
@@ -266,9 +267,53 @@ async function moveAppointment(
   }, remember(near));
 }
 
+/** "Fully booked" reply that also offers the waitlist, and remembers the offer so a typed "yes" joins it. */
+async function fullyBooked(user: User, lang: Lang, doctorId: DoctorId, date: string) {
+  await setWaitlistAsk(user.id, doctorId, date);
+  const doc = getDoctor(doctorId);
+  return t(lang,
+    `${doc.name} is fully booked on ${dayLabel(date)}. Want me to put you on the waitlist? I'll tell you here if a slot frees up.`,
+    `${dayLabel(date)} ko ${doc.name} fully booked hain. Kya aap ko waitlist par daal doon? Koi slot khaali hua to yahan bata diya jayega.`);
+}
+
+/** Puts the patient on the waitlist (or books straight away if the slot is actually free). */
+async function waitlistReply(
+  user: User, lang: Lang, emit: Emit, source: ChatOutcome["source"], doctorId: DoctorId, date: string, time?: string | null,
+): Promise<ChatOutcome> {
+  const doc = getDoctor(doctorId);
+  if (time) {
+    const check = await checkSlot(doctorId, { date, time });
+    // Free after all: no need to wait, offer it as a normal booking (still needs Confirm).
+    if (check.ok) return { ...(await proposeSlot(user, lang, emit, { action: "book", doctorId, slot: { date, time } })), source };
+    if (check.problem !== "ALREADY_BOOKED") return finish(user, { reply: check.message, tone: "warn", source }, undefined);
+  } else {
+    const free = (await getAvailableSlots(doctorId, date)).map((tm) => ({ date, time: tm })).slice(0, 8);
+    if (free.length)
+      return finish(user, {
+        reply: t(lang, `No need to wait: ${doc.name} still has free slots on ${dayLabel(date)}. Tap one to book it.`,
+          `Intezaar ki zaroorat nahi: ${dayLabel(date)} ko ${doc.name} ke slots abhi khaali hain. Ek chunein.`),
+        offers: offersFrom(free), source,
+      }, { action: "book", doctorId, offers: free });
+  }
+  const joined = await joinWaitlist(user.id, doctorId, date, time);
+  if (!joined.ok) return finish(user, { reply: joined.message, tone: "warn", source }, undefined);
+  const when = time ? t(lang, `at ${time}`, `${time} baje`) : t(lang, "any time", "kisi bhi waqt");
+  return finish(user, {
+    reply: joined.already
+      ? t(lang, `You're already on the waitlist for ${doc.name} on ${dayLabel(date)} (${when}).`,
+          `Aap pehle se ${dayLabel(date)} (${when}) ke liye ${doc.name} ki waitlist par hain.`)
+      : t(lang, `Done. You're on the waitlist for ${doc.name} on ${dayLabel(date)} (${when}). If a slot opens up I'll tell you here. Nothing is booked yet.`,
+          `Ho gaya. Aap ${dayLabel(date)} (${when}) ke liye ${doc.name} ki waitlist par hain. Slot khaali hote hi yahan bata diya jayega. Abhi kuch book nahi hua.`),
+    tone: "success", source,
+  }, undefined);
+}
+
 export async function handleMessage(user: User, message: string, emit: Emit): Promise<ChatOutcome> {
   await saveChatMessage(user.id, { role: "user", content: message });
-  const [appts, history, ctx] = await Promise.all([getMyAppointments(user.id), getChatHistory(user.id, 12), readCtx(user.id)]);
+  // A waitlist question from our last reply applies only to this message, so read and forget it now.
+  const [appts, history, ctx, waitAsk] = await Promise.all([
+    getMyAppointments(user.id), getChatHistory(user.id, 12), readCtx(user.id), takeWaitlistAsk(user.id),
+  ]);
 
   emit("Reading your message…");
   const input = { message, history, today: CLINIC_TODAY, myAppointments: appts, doctors: DOCTORS, lastOffer: ctx && looksLikeFollowUp(message) ? ctx.offers : undefined };
@@ -409,7 +454,7 @@ export async function handleMessage(user: User, message: string, emit: Emit): Pr
       const free = (await getAvailableSlots(doctorId, intent.date)).map((time) => ({ date: intent.date!, time }));
       const reply = free.length
         ? t(lang, `${doc.name} has these free slots on ${dayLabel(intent.date)}. Tap one to book it.`, `${dayLabel(intent.date)} ko ${doc.name} ke yeh slots khaali hain. Ek chunein.`)
-        : t(lang, `${doc.name} is fully booked on ${dayLabel(intent.date)}.`, `${dayLabel(intent.date)} ko ${doc.name} fully booked hain.`);
+        : await fullyBooked(user, lang, doctorId, intent.date);
       return finish(user, { reply, offers: offersFrom(free.slice(0, 8)), source }, free.length ? { action: "book", doctorId, offers: free.slice(0, 8) } : null);
     }
 
@@ -434,7 +479,7 @@ export async function handleMessage(user: User, message: string, emit: Emit): Pr
         return finish(user, {
           reply: free.length
             ? t(lang, `What time suits you? Free slots with ${doc.name} on ${dayLabel(intent.date)}:`, `Kis waqt? ${dayLabel(intent.date)} ko ${doc.name} ke khaali slots:`)
-            : t(lang, `${doc.name} is fully booked on ${dayLabel(intent.date)}. Try another day?`, `${dayLabel(intent.date)} ko ${doc.name} fully booked hain. Koi aur din?`),
+            : await fullyBooked(user, lang, doctorId, intent.date),
           offers: offersFrom(free.slice(0, 8)), source,
         }, free.length ? { action: "book", doctorId, offers: free.slice(0, 8), reason: intent.reason } : null);
       }
@@ -474,7 +519,37 @@ export async function handleMessage(user: User, message: string, emit: Emit): Pr
       return { ...(await proposeSlot(user, lang, emit, { action: ctx.action, doctorId: ctx.doctorId, slot, appointment, reason: ctx.reason })), source };
     }
 
+    case "waitlist": {
+      // Missing details come from the question we just asked, then from the slots we last offered.
+      const doctorId = intent.doctorId ?? waitAsk?.doctorId ?? ctx?.doctorId;
+      const date = intent.date ?? (doctorId === waitAsk?.doctorId ? waitAsk?.date : undefined);
+      if (!doctorId)
+        return finish(user, { reply: t(lang, "Which doctor and day should I put you on the waitlist for?", "Kis doctor aur kis din ki waitlist par daaloon?"), source }, undefined);
+      if (!date)
+        return finish(user, { reply: t(lang, `Which day should I watch for ${getDoctor(doctorId).name}?`, `${getDoctor(doctorId).name} ke liye kaun sa din?`), source }, undefined);
+      return waitlistReply(user, lang, emit, source, doctorId, date, intent.time ?? waitAsk?.time);
+    }
+
+    case "suggest_doctor": {
+      // The AI picked the doctor for the patient's problem; code adds real hours and free slots.
+      const doc = getDoctor(intent.doctorId);
+      const reason = String(intent.reason ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+      const on = joinDays(doc.days.map((d) => SHORT_DAYS[d]), t(lang, "and", "aur"));
+      emit(`Finding ${doc.shortName}'s next free slots…`);
+      const offers = await nearestFreeSlots(doc.id, { date: CLINIC_TODAY, time: doc.start }, 4);
+      const head = t(lang,
+        `${reason ? `For ${reason}, ` : ""}${doc.name} (${doc.speciality}) is the right doctor. ${doc.shortName} is in on ${on}, ${doc.start}–${doc.end}.`,
+        `${reason ? `${reason} ke liye ` : ""}${doc.name} (${doc.speciality}) sahi doctor hain. ${doc.shortName} ki timings: ${on}, ${doc.start}–${doc.end}.`);
+      const tail = offers.length
+        ? t(lang, "\nNext free slots are below. Tap one to book it.", "\nAgle khaali slots neeche hain. Book karne ke liye ek chunein.")
+        : t(lang, "\nTell me which day suits you.", "\nBatayein kaun sa din theek hai.");
+      return finish(user, { reply: head + tail, offers: offersFrom(offers), source },
+        offers.length ? { action: "book", doctorId: doc.id, offers, reason: reason || undefined } : null);
+    }
+
     case "confirm": {
+      // "Yes" right after "Want me to put you on the waitlist?" answers that question.
+      if (waitAsk) return waitlistReply(user, lang, emit, source, waitAsk.doctorId, waitAsk.date, waitAsk.time);
       const pending = await getOpenPending(user.id);
       if (!pending)
         return finish(user, { reply: t(lang, "There's nothing waiting for confirmation. What would you like to do?", "Abhi confirm karne ke liye kuch nahi. Kya karna hai?"), source }, undefined);
@@ -482,6 +557,8 @@ export async function handleMessage(user: User, message: string, emit: Emit): Pr
     }
 
     case "decline": {
+      if (waitAsk)
+        return finish(user, { reply: t(lang, "Okay, I won't add you to the waitlist.", "Theek hai, waitlist par nahi daala."), source }, undefined);
       const pending = await getOpenPending(user.id);
       if (pending) return { ...(await applyDecision(user, pending.id, "cancel", lang, emit)), source };
       return finish(user, { reply: t(lang, "Okay, I've left everything as it is.", "Theek hai, sab waisa hi rehne diya."), source }, null);
