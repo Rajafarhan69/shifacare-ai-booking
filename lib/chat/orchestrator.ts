@@ -95,6 +95,12 @@ async function proposeSlot(
   p: { action: "book" | "reschedule"; doctorId: DoctorId; slot: Slot; appointment?: Appointment; reason?: string },
 ): Promise<ChatOutcome> {
   const doc = getDoctor(p.doctorId);
+  // "Move" to exactly where it already is: nothing to change, so no card.
+  if (p.action === "reschedule" && p.appointment && p.appointment.doctorId === p.doctorId
+      && p.appointment.date === p.slot.date && p.appointment.time === p.slot.time)
+    return finish(user, { reply: t(lang,
+      `That's already your appointment: ${doc.name}, ${formatSlot(p.slot)}. Nothing to change. Tell me a different day, time or doctor if you'd like to move it.`,
+      `Yeh pehle se aap ki appointment hai: ${doc.name}, ${formatSlot(p.slot)}. Kuch badalna nahi. Koi aur din, waqt ya doctor batayein.`) }, undefined);
   emit(`Checking ${doc.shortName}'s availability on ${dayLabel(p.slot.date)} at ${p.slot.time}…`);
   const check = await checkSlot(p.doctorId, p.slot, p.appointment ? { ignoreAppointmentId: p.appointment.id } : undefined);
 
@@ -108,11 +114,23 @@ async function proposeSlot(
   emit("Preparing your confirmation…");
   if (p.action === "reschedule" && p.appointment) {
     const from = { date: p.appointment.date, time: p.appointment.time };
-    const pendingId = await createPending(user.id, { type: "reschedule", appointmentId: p.appointment.id, doctorId: p.doctorId, from, to: p.slot });
+    const switching = p.appointment.doctorId !== p.doctorId;
+    const action = {
+      type: "reschedule" as const, appointmentId: p.appointment.id, doctorId: p.appointment.doctorId, from, to: p.slot,
+      ...(switching && { toDoctorId: p.doctorId }),
+    };
+    const pendingId = await createPending(user.id, action);
+    if (switching) {
+      const old = getDoctor(p.appointment.doctorId);
+      const reply = t(lang,
+        `${doc.name} is free on ${formatSlot(p.slot)}. Move your appointment from ${old.name} (${formatSlot(from)}) to ${doc.name} (${formatSlot(p.slot)})? Nothing changes until you press Confirm.`,
+        `${formatSlot(p.slot)} par ${doc.name} free hain. Kya appointment ${old.name} (${formatSlot(from)}) se ${doc.name} (${formatSlot(p.slot)}) par kar doon? Confirm dabane tak kuch nahi badlega.`);
+      return finish(user, { reply, card: cardFor(pendingId, action) }, null);
+    }
     const reply = t(lang,
       `${p.slot.time} on ${formatSlotShort(p.slot).replace(` ${p.slot.time}`, "")} is free. Move your appointment with ${doc.name} from ${formatSlot(from)} to ${formatSlot(p.slot)}? Nothing changes until you press Confirm.`,
       `${formatSlot(p.slot)} khaali hai. Kya ${doc.name} wali appointment ${formatSlot(from)} se ${formatSlot(p.slot)} par shift kar doon? Confirm dabane tak kuch nahi badlega.`);
-    return finish(user, { reply, card: cardFor(pendingId, { type: "reschedule", appointmentId: p.appointment.id, doctorId: p.doctorId, from, to: p.slot }) }, null);
+    return finish(user, { reply, card: cardFor(pendingId, action) }, null);
   }
   const action = { type: "book" as const, doctorId: p.doctorId, slot: p.slot, reason: p.reason };
   const pendingId = await createPending(user.id, action);
@@ -136,6 +154,78 @@ function looksLikeFollowUp(message: string) {
   const m = message.toLowerCase();
   const fresh = /\b(book|appointment|move|reschedule|shift|cancel|doctor|dr\.?|nadia|kashif|amna|dentist|physician|paediatric|pediatric|child|bach|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|kal|parson|parso|next|agle)\b/;
   return m.split(/\s+/).length <= 7 && !fresh.test(m);
+}
+
+/** Which doctor the patient names, by name or speciality (English and Roman Urdu). */
+function doctorMentioned(message: string): DoctorId | undefined {
+  const m = message.toLowerCase();
+  if (/\b(amna|paediatric\w*|pediatric\w*|child(ren)? (doctor|specialist)|bach(on|chon|ay|e) k[ie] doctor)\b/.test(m)) return "amna";
+  if (/\b(kashif|dentist|dental|daant|dant|teeth|tooth)\b/.test(m)) return "kashif";
+  if (/\b(nadia|general physician|gp|physician)\b/.test(m)) return "nadia";
+  return undefined;
+}
+
+/** "Change my doctor", "switch to Dr. Amna", "Dr. Amna instead", "doctor badal do". */
+function wantsDoctorSwitch(message: string) {
+  const m = message.toLowerCase();
+  return /\b(change|switch|swap|transfer|instead|different|another|other|badal\w*|tabdeel)\b/.test(m)
+    && /\b(doctor|dr\.?|amna|kashif|nadia|dentist|paediatric\w*|pediatric\w*|physician|specialist)\b/.test(m);
+}
+
+/** "same date", "same day", "keep the day the same", "usi din", "same time", "wahi waqt". */
+function sameRefs(message: string) {
+  const m = message.toLowerCase();
+  const sameDate = /\b(same|wahi|usi|isi)\s+(date|day|din|tareekh)\b|\bkeep (the )?(date|day)\b|\b(date|day) (the )?same\b/.test(m);
+  const sameTime = /\b(same|wahi|usi|isi)\s+(time|waqt|slot)\b|\bkeep (the )?time\b|\btime (the )?same\b/.test(m);
+  return { sameDate, sameTime };
+}
+
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/**
+ * Moves an existing appointment, possibly to another doctor. With a date and time it makes a
+ * Confirm card; with only a date it lists that day's free times; with neither it offers the
+ * new doctor's nearest free slots. Always remembers the request so "same date" or a tap works next.
+ */
+async function moveAppointment(
+  user: User, lang: Lang, emit: Emit, source: string | undefined,
+  appt: Appointment, doctorId: DoctorId, date?: string, time?: string, firstAsk = true,
+): Promise<ChatOutcome> {
+  const doc = getDoctor(doctorId);
+  const switching = firstAsk && doctorId !== appt.doctorId; // explain the switch once, not on every follow-up
+  const intro = switching
+    ? t(lang,
+        `Sure, I can move your ${formatSlot({ date: appt.date, time: appt.time })} appointment from ${getDoctor(appt.doctorId).name} to ${doc.name}, ${doc.speciality}. ${doc.shortName} works ${doc.days.map((d) => DAY_NAMES[d]).join(", ")}, ${doc.start}–${doc.end}.\n`,
+        `Theek hai, aap ki ${formatSlot({ date: appt.date, time: appt.time })} wali appointment ${getDoctor(appt.doctorId).name} se ${doc.name}, ${doc.speciality}, par kar sakta hoon. ${doc.shortName} ${doc.days.map((d) => DAY_NAMES[d]).join(", ")} ko ${doc.start}–${doc.end} hoti hain.\n`)
+    : "";
+  if (date && time)
+    return { ...(await proposeSlot(user, lang, emit, { action: "reschedule", doctorId, slot: { date, time }, appointment: appt })), source: source as ChatOutcome["source"] };
+
+  const remember = (offers: Slot[]): ChatCtx => ({ action: "reschedule", doctorId, appointmentId: appt.id, offers });
+  if (date) {
+    emit(`Checking ${doc.shortName}'s availability on ${dayLabel(date)}…`);
+    const rule = await checkSlot(doctorId, { date, time: doc.start }, { ignoreAppointmentId: appt.id });
+    if (!rule.ok && rule.problem !== "ALREADY_BOOKED") {
+      const { reply, offers } = await explainProblem(rule, doctorId, { date, time: doc.start }, lang, emit);
+      return finish(user, { reply: intro + reply, offers: offersFrom(offers), tone: "warn", source: source as ChatOutcome["source"] }, remember(offers));
+    }
+    const free = (await getAvailableSlots(doctorId, date)).map((tm) => ({ date, time: tm })).slice(0, 8);
+    return finish(user, {
+      reply: intro + (free.length
+        ? t(lang, `Free times with ${doc.name} on ${dayLabel(date)}. Tap one:`, `${dayLabel(date)} ko ${doc.name} ke khaali waqt. Ek chunein:`)
+        : t(lang, `${doc.name} is fully booked on ${dayLabel(date)}. Try another day?`, `${dayLabel(date)} ko ${doc.name} fully booked hain. Koi aur din?`)),
+      offers: offersFrom(free), source: source as ChatOutcome["source"],
+    }, free.length ? remember(free) : undefined);
+  }
+  emit(`Finding ${doc.shortName}'s nearest free slots…`);
+  const near = (await nearestFreeSlots(doctorId, { date: appt.date < CLINIC_TODAY ? CLINIC_TODAY : appt.date, time: appt.time }, 5))
+    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  return finish(user, {
+    reply: intro + (near.length
+      ? t(lang, "Here are the nearest free slots. Tap one, or tell me a day.", "Qareeb tareen khaali slots yeh hain. Ek chunein ya din batayein.")
+      : t(lang, "Which day would suit you?", "Kaun sa din theek rahega?")),
+    offers: offersFrom(near), source: source as ChatOutcome["source"],
+  }, remember(near));
 }
 
 export async function handleMessage(user: User, message: string, emit: Emit): Promise<ChatOutcome> {
@@ -166,6 +256,33 @@ export async function handleMessage(user: User, message: string, emit: Emit): Pr
       if (d.date) i.date = d.date;
       if (d.time) i.time = d.time;
       if (d.doctorId && "doctorId" in intent) i.doctorId = d.doctorId;
+    }
+  }
+
+  // Conversation follow-ups the AI often misses. Code handles them so the flow stays smooth:
+  //   "change my doctor to Dr. Amna"  -> move the existing appointment to that doctor (not a 2nd booking)
+  //   "same date" / "same time"       -> the date/time of the appointment being moved
+  if (intent.kind !== "emergency" && intent.kind !== "privacy_refusal" && appts.length) {
+    const target = doctorMentioned(message);
+    const { sameDate, sameTime } = sameRefs(message);
+    const i = intent as { date?: string; time?: string; appointmentId?: number };
+    const switchAsked = target && (wantsDoctorSwitch(message) || (intent.kind === "reschedule" && pickAppointment(appts, i.appointmentId)?.doctorId !== target));
+    if (switchAsked) {
+      const others = appts.filter((a) => a.doctorId !== target);
+      const appt = pickAppointment(appts, i.appointmentId) ?? (others.length === 1 ? others[0] : undefined);
+      if (!appt)
+        return finish(user, { reply: t(lang, "Which appointment should I move?\n", "Kaun si appointment shift karni hai?\n") + listAppointments(appts, lang), source }, undefined);
+      const date = sameDate ? appt.date : i.date;
+      const time = sameTime || i.time === "same" ? appt.time : i.time;
+      return moveAppointment(user, lang, emit, source, appt, target, date, time);
+    }
+    if ((sameDate || sameTime) && ctx?.action === "reschedule" && ctx.appointmentId) {
+      const appt = appts.find((a) => a.id === ctx.appointmentId);
+      if (appt) {
+        const date = sameDate ? appt.date : i.date;
+        const time = sameTime ? appt.time : (i.time && i.time !== "same" ? i.time : undefined);
+        return moveAppointment(user, lang, emit, source, appt, ctx.doctorId, date, time, false);
+      }
     }
   }
 
@@ -249,7 +366,7 @@ export async function handleMessage(user: User, message: string, emit: Emit): Pr
       if (!appt)
         return finish(user, { reply: t(lang, "Which appointment should I move?\n", "Kaun si appointment shift karni hai?\n") + listAppointments(appts, lang), source }, undefined);
       if (!intent.date)
-        return finish(user, { reply: t(lang, `To which day should I move your ${formatSlot({ date: appt.date, time: appt.time })} appointment?`, `${formatSlot({ date: appt.date, time: appt.time })} wali appointment kis din shift karoon?`), source }, undefined);
+        return moveAppointment(user, lang, emit, source, appt, appt.doctorId, undefined, intent.time && intent.time !== "same" ? intent.time : undefined);
       const time = !intent.time || intent.time === "same" ? appt.time : intent.time;
       return { ...(await proposeSlot(user, lang, emit, { action: "reschedule", doctorId: appt.doctorId, slot: { date: intent.date, time }, appointment: appt })), source };
     }

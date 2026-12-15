@@ -1,4 +1,4 @@
-// 85 real-world scenarios against a running app (booking rules, Roman Urdu, safety, races, access control).
+// 94 real-world scenarios against a running app (booking rules, Roman Urdu, safety, races, access control).
 // usage: node scripts/smoke/scenarios.mjs <BASE_URL>   WARNING: resets the demo data many times.
 const BASE = process.argv[2].replace(/\/+$/, "");
 const PW = "Demo123!";
@@ -168,6 +168,28 @@ console.log("\n== Typed yes / haan / offer picking");
   const t = await say("hira", "11:30 is fine");
   ck("typing an offered time gives a card", t.card?.to?.includes("17 December 2026 at 11:30"), [r.offers.map((o) => o.label), t.reply, t.card]);
 }
+
+console.log("\n== Change doctor, same-date follow-ups, no-op moves");
+{
+  await reset();
+  const a = await say("bilal", "can i change my doctor? i want to get checked by Dr. Amna Farooq");
+  ck("switch: offers Dr. Amna slots, no new booking card", !a.card && a.offers.length > 0 && /Amna/.test(a.reply), a.reply);
+  const b = await say("bilal", "same date");
+  ck("switch: 'same date' keeps Dr. Amna + Thu 17 Dec", b.offers.length > 0 && b.offers.every((o) => o.slot.date === "2026-12-17"), [b.reply, b.offers.map((o) => o.label)]);
+  const pick = b.offers.find((o) => o.slot.time === "12:00") ?? b.offers[0];
+  const p = pick ? await U.bilal("POST", "/api/confirm", { slot: pick.slot, label: pick.label }) : { data: {} };
+  ck("switch: card shows Nadia → Amna", /Nadia.*Amna/.test(p.data.card?.doctor ?? ""), p.data);
+  if (p.data.card) {
+    await confirmCard("bilal", p.data.card);
+    const m = await mine("bilal");
+    ck("switch: one appointment, now with Dr. Amna", m.filter((x) => x.status === "BOOKED").length === 1 && booked(m, "amna", pick.slot.date, pick.slot.time), m);
+    ck("switch: reception sees Dr. Amna, Nadia slot free", booked(await all(), "amna", pick.slot.date, pick.slot.time) && !booked(await all(), "nadia", "2026-12-17", "11:00"));
+  }
+}
+await expect("switch RU with date+time", "usama", "mera doctor badal do, Dr. Nadia ke paas kar do Friday 11 baje", { card: { type: "reschedule", doc: "Nadia", to: "18 December 2026 at 11:00" } });
+await expect("switch to off day explains", "bilal", "switch me to the dentist instead, same day same time", { card: null, offers: true, re: /Kashif/ });
+await expect("move to same slot = nothing to change", "bilal", "move my appointment to thursday 11", { card: null, re: /already/i });
+await expect("move without a day offers slots", "bilal", "move my appointment", { card: null, offers: true });
 
 console.log("\n== Double booking and race");
 {

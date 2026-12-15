@@ -22,7 +22,7 @@ Patients book, move and cancel doctor appointments by chatting in English or Rom
 | Database | **Neon Postgres** in production (`postgres` package). **PGlite** (Postgres compiled to WASM) locally and in tests, so no database install is needed |
 | AI | **Gemini Flash-Lite** first, with a **$5 spend cap** → **OpenRouter** (free model) → **Groq** → **offline parser**. Every call has an 8 s timeout, so the chat keeps working with no keys or no internet |
 | Auth | Signed session cookie (`jose`), bcrypt password hashes (`bcryptjs`) |
-| Tests | **vitest**: 137 unit tests, plus a judge-style smoke test (38 checks) and an 85-scenario test against the running app |
+| Tests | **vitest**: 137 unit tests, plus a judge-style smoke test (38 checks) and a 94-scenario test against the running app |
 
 ---
 
@@ -123,7 +123,7 @@ cp .env.example .env.local     # optional: add AI keys; it also works fully offl
 npm run dev                     # http://localhost:3000
 npm test                        # all unit tests (in-memory PGlite, fake AI, no network)
 node scripts/smoke/judge.mjs http://localhost:3000   # plays the judge against a running app
-node scripts/smoke/scenarios.mjs http://localhost:3000   # 85 scenarios: rules, Roman Urdu, safety, races, access
+node scripts/smoke/scenarios.mjs http://localhost:3000   # 94 scenarios: rules, Roman Urdu, doctor change, safety, races, access
 ```
 
 The smoke test logs in as all 8 accounts, then runs the reschedule, double-booking, weekend, off-day, emergency, privacy and Roman Urdu scenarios against the real API. It prints PASS or FAIL for each check (38 in all) and exits with 1 if any fail. **It resets the demo data**, so don't run it during someone else's demo.

@@ -164,15 +164,20 @@ export async function confirmPending(patientId: number, pendingId: number): Prom
     if ((error as { code?: string }).code !== "23505" || !action || action.type === "cancel") throw error;
     await declinePending(patientId, pendingId);
     const slot = action.type === "book" ? action.slot : action.to;
-    result = { ok: false, problem: "ALREADY_BOOKED", message: takenMessage(action.doctorId, slot) };
+    result = { ok: false, problem: "ALREADY_BOOKED", message: takenMessage(targetDoctor(action), slot) };
   }
 
   // Offer other times. Done after the transaction because these use their own queries.
   if (!result.ok && result.problem !== "NOT_FOUND" && action && action.type !== "cancel") {
     const wanted = action.type === "book" ? action.slot : action.to;
-    result = { ...result, alternatives: await nearestFreeSlots(action.doctorId, wanted) };
+    result = { ...result, alternatives: await nearestFreeSlots(targetDoctor(action), wanted) };
   }
   return result;
+}
+
+/** The doctor the appointment ends up with (a reschedule may also switch doctor). */
+function targetDoctor(action: PendingAction): DoctorId {
+  return action.type === "reschedule" ? (action.toDoctorId ?? action.doctorId) : action.doctorId;
 }
 
 async function applyAction(q: Query, patientId: number, action: PendingAction): Promise<ConfirmResult> {
@@ -202,11 +207,15 @@ async function applyAction(q: Query, patientId: number, action: PendingAction): 
     return done(q, current.id, `Cancelled your appointment with ${name} on ${formatSlot(shown)}.`);
   }
 
-  const check = rulesNow(current.doctor_id, action.to);
+  const target = action.toDoctorId ?? current.doctor_id;
+  const check = rulesNow(target, action.to);
   if (!check.ok) return check;
   // Moving the same row frees the old slot and takes the new one in a single step.
-  await q(`UPDATE appointments SET date=$1, time=$2 WHERE id=$3`, [action.to.date, action.to.time, current.id]);
-  await logChange(q, current.id, "RESCHEDULED", shown, action.to, current.doctor_id, patientId);
+  // If the new doctor's slot is taken, the unique index throws 23505 and everything rolls back.
+  await q(`UPDATE appointments SET doctor_id=$1, date=$2, time=$3 WHERE id=$4`, [target, action.to.date, action.to.time, current.id]);
+  await logChange(q, current.id, "RESCHEDULED", shown, action.to, target, patientId);
+  if (target !== current.doctor_id)
+    return done(q, current.id, `Moved your appointment from ${name}, ${formatSlot(shown)}, to ${getDoctor(target).name}, ${formatSlot(action.to)}.`);
   return done(q, current.id, `Moved your appointment with ${name} from ${formatSlot(shown)} to ${formatSlot(action.to)}.`);
 }
 

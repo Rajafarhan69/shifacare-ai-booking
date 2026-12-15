@@ -65,7 +65,8 @@ export type SlotCheck = { ok: true } | { ok: false; problem: SlotProblem; messag
 /** A change waiting for the patient's Confirm. Stored in the DB, never applied before confirm. */
 export type PendingAction =
   | { type: "book"; doctorId: DoctorId; slot: Slot; reason?: string }
-  | { type: "reschedule"; appointmentId: number; doctorId: DoctorId; from: Slot; to: Slot }
+  // toDoctorId is set when the patient also switches doctor ("change my doctor to Dr. Amna").
+  | { type: "reschedule"; appointmentId: number; doctorId: DoctorId; from: Slot; to: Slot; toDoctorId?: DoctorId }
   | { type: "cancel"; appointmentId: number; doctorId: DoctorId; slot: Slot };
 
 export interface ChatMessage {
