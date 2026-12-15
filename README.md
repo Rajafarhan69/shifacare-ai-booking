@@ -22,7 +22,7 @@ Patients book, move and cancel doctor appointments by chatting in English or Rom
 | Database | **Neon Postgres** in production (`postgres` package). **PGlite** (Postgres compiled to WASM) locally and in tests, so no database install is needed |
 | AI | **Gemini Flash-Lite** first, with a **$5 spend cap** → **OpenRouter** (free model) → **Groq** → **offline parser**. Every call has an 8 s timeout, so the chat keeps working with no keys or no internet |
 | Auth | Signed session cookie (`jose`), bcrypt password hashes (`bcryptjs`) |
-| Tests | **vitest**: 116 unit tests, plus a judge-style smoke test against the running app |
+| Tests | **vitest**: 127 unit tests, plus a judge-style smoke test against the running app |
 
 ---
 
