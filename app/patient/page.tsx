@@ -65,7 +65,7 @@ export default function PatientPage() {
   useEffect(() => {
     (async () => {
       const me = await fetch("/api/me").then((r) => r.json());
-      if (!me.user) return router.replace("/");
+      if (!me.user) return router.replace("/login");
       if (me.user.role !== "patient") return router.replace("/reception");
       setUser(me.user); setToday(me.clinicToday);
       const [a, c] = await Promise.all([fetch("/api/appointments").then((r) => r.json()), fetch("/api/chat").then((r) => r.json())]);
@@ -95,7 +95,7 @@ export default function PatientPage() {
     let shownAt = 0;
     try {
       const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: msg }) });
-      if (res.status === 401) return router.replace("/");
+      if (res.status === 401) return router.replace("/login");
       if (!res.ok || !res.body) throw new Error("bad response");
       const reader = res.body.getReader();
       const dec = new TextDecoder();
@@ -154,7 +154,7 @@ export default function PatientPage() {
 
   async function logout() {
     await fetch("/api/logout", { method: "POST" });
-    router.replace("/");
+    router.replace("/login");
   }
 
   if (!user) return <main style={{ display: "grid", placeItems: "center", minHeight: "100vh" }}><Mascot mood="thinking" size={110} /></main>;

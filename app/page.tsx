@@ -1,94 +1,77 @@
-"use client";
-// Login screen. Demo accounts are listed as one-tap buttons that only FILL the form,
-// so judges can still type the exact emails and password themselves.
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Mascot, Logo } from "@/components/Brand";
+// Public homepage ("A2 · Heartbeat"): what ShifaCare does, a playable example chat, and who is in today.
+// No patient data here; everything real happens after log-in.
+import Link from "next/link";
+import { SiteNav, SiteFooter } from "@/components/Site";
+import { HeartHero } from "@/components/HeartHero";
+import { TryIt } from "@/components/TryIt";
+import { SehatBot } from "@/components/Sehat";
+import { clinicToday } from "@/lib/clinic-public";
 
-const DEMO = [
-  { email: "bilal@shifacare.example", name: "Bilal Hassan", note: "Patient · has an appointment" },
-  { email: "usama@shifacare.example", name: "Usama Tariq", note: "Patient · has an appointment" },
-  { email: "rabia@shifacare.example", name: "Rabia Anwar", note: "Patient · child's appointment" },
-  { email: "hira@shifacare.example", name: "Hira Siddiqui", note: "Patient · no appointments" },
-  { email: "reception@shifacare.example", name: "Reception", note: "Admin · sees everything" },
-  { email: "nadia@shifacare.example", name: "Dr. Nadia", note: "Doctor · own schedule" },
+const PHRASES = [
+  "Kal 11 baje Dr. Nadia", "Is the dentist free on Friday?", "Parson busy hoon, Friday kar do", "Cancel my appointment",
+  "Bachon ki doctor jumeraat ko", "Change my doctor to Dr. Amna", "Same time next week?", "Meri appointment kab hai?",
 ];
 
-function homeFor(role: string) {
-  return role === "patient" ? "/patient" : "/reception";
-}
-
-export default function LoginPage() {
-  const router = useRouter();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  // Already logged in? Go straight to the right screen.
-  useEffect(() => {
-    fetch("/api/me").then((r) => r.json()).then((d) => { if (d.user) router.replace(homeFor(d.user.role)); }).catch(() => {});
-  }, [router]);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true); setError("");
-    try {
-      const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
-      const d = await r.json();
-      if (!r.ok) { setError(d.error || "Login failed."); return; }
-      router.replace(homeFor(d.user.role));
-    } catch {
-      setError("Can't reach the server. Check your internet and try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
+export default function Home() {
+  const today = clinicToday();
   return (
-    <main className="login-wrap">
-      <section className="hero">
-        <div className="brand" style={{ position: "relative", zIndex: 1 }}>
-          <Logo size={42} />
-          <div><b style={{ color: "#fff" }}>ShifaCare</b><small style={{ color: "var(--light)" }}>Family Clinic · Islamabad</small></div>
+    <div className="site">
+      <section className="h-hero">
+        <SiteNav />
+        <div className="h-grid">
+          <div className="h-copy">
+            <p className="h-tag"><span className="dot" />Clinic date · {today.label} 2026</p>
+            <h1>Your doctor,<br />just a chat<br />away.</h1>
+            <p className="h-lead">Tell Sehat what you need in English or Roman Urdu. It checks the real schedule and books only when you press <b>Confirm</b>.</p>
+            <div className="h-ctas">
+              <Link href="/login" className="h-go">Start chatting <span>→</span></Link>
+              <Link href="/#try" className="h-ghost">See an example</Link>
+            </div>
+            <div className="h-pills"><span>3 doctors · Mon–Fri</span><span>30-minute slots</span><span>English + Roman Urdu</span></div>
+          </div>
+          <HeartHero />
         </div>
-        <h1>Book your doctor <span>by just chatting.</span></h1>
-        <p>Tell Sehat what you need, in English or Roman Urdu. It checks the real schedule, shows you the exact slot and only saves after you press Confirm.</p>
-        <div className="steps">
-          <div><i>1</i>&ldquo;Parson busy hoon, Friday kar do&rdquo;</div>
-          <div><i>2</i>Sehat checks Dr. Nadia&apos;s real free slots</div>
-          <div><i>3</i>You confirm. Reception sees the change.</div>
-        </div>
-        <div className="mascot-spot floaty"><Mascot mood="hello" size={170} /></div>
       </section>
 
-      <section className="glass login-card">
-        <div className="eyebrow">Welcome back</div>
-        <h2>Log in</h2>
-        <p className="muted" style={{ margin: 0 }}>Use your clinic account.</p>
-        <form onSubmit={submit}>
-          <div className="field">
-            <label htmlFor="email">Email</label>
-            <input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@shifacare.example" required />
-          </div>
-          <div className="field">
-            <label htmlFor="pw">Password</label>
-            <input id="pw" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          </div>
-          {error && <div className="err" role="alert">{error}</div>}
-          <button className="btn main" style={{ marginTop: 20, width: "100%", justifyContent: "space-between", paddingLeft: 22 }} disabled={busy}>
-            {busy ? "Logging in…" : "Log in"} <span className="go">→</span>
-          </button>
-        </form>
-        <div className="eyebrow" style={{ marginTop: 26 }}>Demo accounts · password Demo123!</div>
-        <div className="demo-list">
-          {DEMO.map((d) => (
-            <button key={d.email} type="button" onClick={() => { setEmail(d.email); setPassword("Demo123!"); setError(""); }}>
-              <b>{d.name}</b><span>{d.note}</span>
-            </button>
+      <div className="ticker" aria-hidden="true">
+        <div className="ticker-run">
+          {[...PHRASES, ...PHRASES].map((p, i) => <span key={i}>“{p}” <i>✦</i></span>)}
+        </div>
+      </div>
+
+      <TryIt />
+
+      <section className="today">
+        <div className="today-head">
+          <p className="eyebrow-l">TODAY AT THE CLINIC · {today.label.toUpperCase()}</p>
+          <h2>Who&apos;s in today</h2>
+          <Link href="/doctors" className="h-ghost dark">Full timetable →</Link>
+        </div>
+        <div className="today-grid">
+          {today.doctors.map((d, i) => (
+            <article key={d.id} className={"doc-card" + (d.inToday ? "" : " off")}>
+              <div className="doc-bot float-slow" style={{ animationDelay: `${i * 0.6}s` }}>
+                <SehatBot size={76} mood={d.inToday ? "happy" : "idle"} prop={i === 0 ? "clipboard" : undefined} label={`Sehat next to ${d.name}`} />
+              </div>
+              <span className={"doc-state" + (d.inToday ? " in" : "")}>{d.inToday ? `● In today · ${d.start}–${d.end}` : `Off today · back ${d.back}`}</span>
+              <h3>{d.name}</h3>
+              <p>{d.speciality}</p>
+              <p className="doc-days">{d.days.join(", ")} · {d.start}–{d.end}</p>
+            </article>
           ))}
         </div>
       </section>
-    </main>
+
+      <section className="feel">
+        <h2>Feeling unwell is hard enough.<br />Booking shouldn&apos;t be.</h2>
+        <div className="feel-grid">
+          <div><SehatBot size={110} mood="worried" className="float-slow" /><h3>You say what&apos;s wrong</h3><p>No forms or phone queue. Type it, or tap the mic and say it.</p></div>
+          <div><SehatBot size={110} mood="thinking" className="float-slow" /><h3>Sehat checks for real</h3><p>It reads the clinic&apos;s timetable and shows each step as it works.</p></div>
+          <div><SehatBot size={110} mood="love" className="float-slow" /><h3>You say yes. Done.</h3><p>Nothing changes before you confirm. Reception sees it the moment you do.</p></div>
+        </div>
+      </section>
+
+      <SiteFooter />
+    </div>
   );
 }

@@ -49,7 +49,7 @@ export default function ReceptionPage() {
   useEffect(() => {
     (async () => {
       const me = await fetch("/api/me").then((r) => r.json());
-      if (!me.user) return router.replace("/");
+      if (!me.user) return router.replace("/login");
       if (me.user.role === "patient") return router.replace("/patient");
       setUser(me.user); setToday(me.clinicToday);
     })();
@@ -75,7 +75,7 @@ export default function ReceptionPage() {
 
   async function logout() {
     await fetch("/api/logout", { method: "POST" });
-    router.replace("/");
+    router.replace("/login");
   }
 
   if (!user) return <main style={{ display: "grid", placeItems: "center", minHeight: "100vh" }}><Mascot mood="thinking" size={110} /></main>;
