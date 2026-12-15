@@ -13,6 +13,8 @@ Return only one JSON object with one of these shapes. Fields with ? are optional
 {kind:"reschedule",appointmentId?,date?,time?}
 {kind:"cancel",appointmentId?}
 {kind:"availability",doctorId?,date?}
+{kind:"suggest_doctor",doctorId,reason}
+{kind:"waitlist",doctorId?,date?,time?}
 {kind:"pick_slot",date?,time}
 {kind:"list_my_appointments"} | {kind:"confirm"} | {kind:"decline"} | {kind:"emergency"} | {kind:"privacy_refusal"}
 {kind:"smalltalk",reply} | {kind:"unclear",question}
@@ -23,6 +25,10 @@ Questions about doctor hours, unavailable, not available, off, kab available hai
 Use doctorId for a named doctor or specialty (dentist = kashif, bachon ki doctor = amna). Omit date unless stated.
 For "who is free on Thursday" return {"kind":"availability","date":"Thursday"} without a doctorId.
 "Book another appointment" means book even if the patient already has an appointment.
+Emergency symptoms take priority. For "who should I see" or "kis ko dikhaun", suggest_doctor with a short reason, no diagnosis.
+Child concerns go to amna, teeth/gums/daant to kashif, general concerns to nadia.
+Waitlist, "tell me if 11:00 frees up" or "agar koi cancel kare to bata dena" means waitlist, never cancel or pick_slot.
+Use the requested slot from recent chat if clear. Omit unknown waitlist fields.
 Use the latest slot offer to understand short replies. Confirm only an explicit affirmative. Never claim a booking, cancellation, or availability.`;
 
 function promptContext(input: InterpretInput): string {
@@ -98,6 +104,16 @@ function validate(value: unknown, input: InterpretInput): Intent {
     case "availability":
       fields("doctorId", "date");
       return { kind, doctorId: doctorId(), date: normalized("date") };
+    case "suggest_doctor": {
+      fields("doctorId", "reason");
+      const id = doctorId();
+      const reason = string("reason");
+      if (id && reason) return { kind, doctorId: id, reason };
+      break;
+    }
+    case "waitlist":
+      fields("doctorId", "date", "time");
+      return { kind, doctorId: doctorId(), date: normalized("date"), time: normalized("time") };
     case "pick_slot": {
       fields("date", "time");
       const date = normalized("date");
