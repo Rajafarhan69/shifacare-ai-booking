@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+.DS_Store
+private/
+*submission/
+.claude/settings.local.json
