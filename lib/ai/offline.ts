@@ -8,9 +8,12 @@ const reschedule = /\b(?:re[ -]?schedule|move|change|shift|switch|postpone|push 
 const cancel = /\b(?:cancel|cancellation|mansookh|radd)\b/i;
 const booking = /\b(?:book|schedule|reserve|appointment|visit|milna|dikhana)\b/i;
 const available = /\b(?:availab\w*|openings?|free slots?|slots?|when can i|kab|khali|khaali)\b/i;
+const doctorHours = /\b(?:(?:un)?availab\w*|off|timings?|working hours|kab|free)\b/i;
+const whoIsFree = /\bwho(?:['’]s| is)\s+(?:free|available)\b/i;
+const anotherBooking = /\b(?:book|schedule|reserve)\s+(?:another|a new|an additional)\s+appointment\b/i;
 
 export function detectLanguage(text: string): InterpretResult["lang"] {
-  if (/\b(?:ko|usi|wahi|waqt|din|tareekh)\b/i.test(text)) return "roman_ur";
+  if (/\b(?:ko|usi|wahi|waqt|din|tareekh|kab|bachon|ke timings?)\b/i.test(text)) return "roman_ur";
   return /\b(?:aaj|kal|parso[n]?|budh|jumera?t|jumma|juma|hafta|itwar|agle|agli|pir|mangal|baj[ey]|saarh\w*|haan|han|nahi|nahin|nai|theek|rehne|hoon|hai[n]?|mera|meri|mere|mujhe|chahiye|saans|seene|dard|dikhao|sab|kar do|kar den|salam|salaam|shukriya)\b/i.test(text)
     ? "roman_ur"
     : "en";
@@ -28,6 +31,19 @@ function doctorIn(text: string, doctors: Doctor[]): DoctorId | undefined {
       return phrase && ` ${words} `.includes(` ${phrase} `);
     }));
   return matches.length === 1 ? matches[0].id : undefined;
+}
+
+// Explicit new requests take precedence over the previous offer or appointment.
+export function scheduleRequest(input: InterpretInput): Intent | undefined {
+  const text = input.message;
+  const doctorId = doctorIn(text, input.doctors);
+  const date = findDate(text, input.today) ?? undefined;
+  if (anotherBooking.test(text)) {
+    return { kind: "book", doctorId, date, time: findTime(text) ?? undefined };
+  }
+  if (cancel.test(text) || reschedule.test(text) || booking.test(text)) return undefined;
+  if (whoIsFree.test(text)) return { kind: "availability", date };
+  if (doctorId && doctorHours.test(text)) return { kind: "availability", doctorId, date };
 }
 
 function appointmentIn(input: InterpretInput, reference: string, includeSlot = true): Appointment | undefined {
@@ -105,6 +121,8 @@ export function chatReply(kind: "smalltalk" | "unclear", text: string): Intent {
 
 export function parseOffline(input: InterpretInput): Intent {
   const text = input.message.trim();
+  const reply = directReply(text) ?? scheduleRequest(input);
+  if (reply) return reply;
   const date = findDate(text, input.today) ?? undefined;
   const time = findTime(text) ?? undefined;
   const doctorId = doctorIn(text, input.doctors);
@@ -112,8 +130,6 @@ export function parseOffline(input: InterpretInput): Intent {
   const prior = latest?.role === "assistant" && latest.content.includes("?")
     ? input.history.findLast((message) => message.role === "user")?.content ?? ""
     : "";
-  const reply = directReply(text);
-  if (reply) return reply;
 
   if (cancel.test(text) || (!refersToMove(text) && cancel.test(prior) && Boolean(doctorId || date || time || /\b(?:appointment\s*#|#)\d+\b/.test(text)))) {
     return { kind: "cancel", appointmentId: appointmentIn(input, text)?.id };

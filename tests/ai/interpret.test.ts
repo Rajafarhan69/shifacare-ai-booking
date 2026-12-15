@@ -6,7 +6,7 @@ import type { Doctor, InterpretInput } from "../../lib/types";
 const doctors: Doctor[] = [
   { id: "nadia", name: "Dr. Nadia Rehman", shortName: "Dr. Nadia", speciality: "General Physician", keywords: ["gp"], days: [1, 2, 3, 4, 5], start: "10:00", end: "13:00" },
   { id: "kashif", name: "Dr. Kashif", shortName: "Dr. Kashif", speciality: "Dentist", keywords: ["dentist", "daant"], days: [1, 3, 5], start: "15:00", end: "18:00" },
-  { id: "amna", name: "Dr. Amna", shortName: "Dr. Amna", speciality: "Pediatrician", keywords: ["child"], days: [2, 4], start: "11:00", end: "14:00" },
+  { id: "amna", name: "Dr. Amna", shortName: "Dr. Amna", speciality: "Pediatrician", keywords: ["child", "bachon"], days: [2, 4], start: "11:00", end: "14:00" },
 ];
 const bilal = {
   id: 1, doctorId: "nadia", patientId: 2, patientName: "Bilal Hassan",
@@ -87,6 +87,31 @@ describe("offline understanding", () => {
       kind: "reschedule", appointmentId: 2, date: "2026-12-18", time: "16:00",
     });
     expect(parseOffline(input("cancel my appointment", { myAppointments }))).toEqual({ kind: "cancel" });
+  });
+});
+
+describe("doctor hours and additional bookings", () => {
+  it.each([
+    ["what time is Dr Amna unavailable", { kind: "availability", doctorId: "amna" }],
+    ["when is Dr Amna not available", { kind: "availability", doctorId: "amna" }],
+    ["is the dentist off today", { kind: "availability", doctorId: "kashif", date: "2026-12-15" }],
+    ["Dr Kashif kab available hain", { kind: "availability", doctorId: "kashif" }],
+    ["Dr Amna ke timings", { kind: "availability", doctorId: "amna" }],
+    ["bachon ki doctor kab baithti hain", { kind: "availability", doctorId: "amna" }],
+    ["who is free on Thursday", { kind: "availability", date: "2026-12-17" }],
+    ["book another appointment with Dr Amna", { kind: "book", doctorId: "amna" }],
+  ])("parses %s offline and corrects a conflicting model response", async (message, expected) => {
+    const request = input(message, {
+      lastOffer: offer,
+      history: [
+        { role: "user", content: "Reschedule my appointment" },
+        { role: "assistant", content: "Which day would you like?" },
+      ],
+    });
+    const json = vi.fn().mockResolvedValue({ kind: "reschedule", appointmentId: bilal.id, date: bilal.date });
+    expect(parseOffline(request)).toEqual(expected);
+    expect((await interpret(request, { llm: { json } })).intent).toEqual(expected);
+    expect(json).toHaveBeenCalledOnce();
   });
 });
 
